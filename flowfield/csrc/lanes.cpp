@@ -1,0 +1,152 @@
+#include "lanes.h"
+
+#include <cstring>
+#include <utility>
+
+/* The loops that use the vector registers, compiled once for each kind of processor (m00nny_utils/device/extension.cmake). */
+namespace flowfield {
+namespace {
+
+/* One pass, from x to y, without a permutation (Stockham). */
+template <int RADIX>
+void pass(const Pass& p, const double* xr, const double* xi, double* yr, double* yi)
+{
+    const int parts = p.length / RADIX, run = p.stride * LANES;
+    for (int j = 0; j < parts; j++)
+    {
+        const double* const w = p.turn.data() + 2 * (RADIX - 1) * j;
+        const double *ar[RADIX], *ai[RADIX];
+        double *br[RADIX], *bi[RADIX];
+        for (int c = 0; c < RADIX; c++)
+        {
+            ar[c] = xr + static_cast<long>(run) * (j + c * parts), ai[c] = xi + static_cast<long>(run) * (j + c * parts);
+            br[c] = yr + static_cast<long>(run) * (RADIX * j + c), bi[c] = yi + static_cast<long>(run) * (RADIX * j + c);
+        }
+#pragma omp simd
+        for (int q = 0; q < run; q++)
+        {
+            double r[RADIX], i[RADIX];
+            if constexpr (RADIX == 2)
+            {
+                r[0] = ar[0][q] + ar[1][q], i[0] = ai[0][q] + ai[1][q];
+                r[1] = ar[0][q] - ar[1][q], i[1] = ai[0][q] - ai[1][q];
+            }
+            else if constexpr (RADIX == 3)
+            {
+                constexpr double SINE = 0.86602540378443864676;
+                const double sr = ar[1][q] + ar[2][q], si = ai[1][q] + ai[2][q];
+                const double dr = SINE * (ar[1][q] - ar[2][q]), di = SINE * (ai[1][q] - ai[2][q]);
+                const double mr = ar[0][q] - 0.5 * sr, mi = ai[0][q] - 0.5 * si;
+                r[0] = ar[0][q] + sr, i[0] = ai[0][q] + si;
+                r[1] = mr + di, i[1] = mi - dr;
+                r[2] = mr - di, i[2] = mi + dr;
+            }
+            else if constexpr (RADIX == 4)
+            {
+                const double pr = ar[0][q] + ar[2][q], pi = ai[0][q] + ai[2][q], mr = ar[0][q] - ar[2][q], mi = ai[0][q] - ai[2][q];
+                const double sr = ar[1][q] + ar[3][q], si = ai[1][q] + ai[3][q], dr = ar[1][q] - ar[3][q], di = ai[1][q] - ai[3][q];
+                r[0] = pr + sr, i[0] = pi + si;
+                r[1] = mr + di, i[1] = mi - dr;
+                r[2] = pr - sr, i[2] = pi - si;
+                r[3] = mr - di, i[3] = mi + dr;
+            }
+            else
+            {
+                constexpr double C1 = 0.30901699437494742410, C2 = -0.80901699437494742410, S1 = 0.95105651629515357212, S2 = 0.58778525229247312917;
+                const double s1r = ar[1][q] + ar[4][q], s1i = ai[1][q] + ai[4][q], d1r = ar[1][q] - ar[4][q], d1i = ai[1][q] - ai[4][q];
+                const double s2r = ar[2][q] + ar[3][q], s2i = ai[2][q] + ai[3][q], d2r = ar[2][q] - ar[3][q], d2i = ai[2][q] - ai[3][q];
+                const double m1r = ar[0][q] + C1 * s1r + C2 * s2r, m1i = ai[0][q] + C1 * s1i + C2 * s2i;
+                const double m2r = ar[0][q] + C2 * s1r + C1 * s2r, m2i = ai[0][q] + C2 * s1i + C1 * s2i;
+                const double t1r = S1 * d1r + S2 * d2r, t1i = S1 * d1i + S2 * d2i, t2r = S2 * d1r - S1 * d2r, t2i = S2 * d1i - S1 * d2i;
+                r[0] = ar[0][q] + s1r + s2r, i[0] = ai[0][q] + s1i + s2i;
+                r[1] = m1r + t1i, i[1] = m1i - t1r;
+                r[2] = m2r + t2i, i[2] = m2i - t2r;
+                r[3] = m2r - t2i, i[3] = m2i + t2r;
+                r[4] = m1r - t1i, i[4] = m1i + t1r;
+            }
+            br[0][q] = r[0], bi[0][q] = i[0];
+            for (int c = 1; c < RADIX; c++)
+            {
+                const double cosine = w[2 * (c - 1)], sine = w[2 * (c - 1) + 1];
+                br[c][q] = r[c] * cosine - i[c] * sine, bi[c][q] = r[c] * sine + i[c] * cosine;
+            }
+        }
+    }
+}
+
+void transform(const Transform& plan, double* re, double* im, double* work_re, double* work_im)
+{
+    double *xr = re, *xi = im, *yr = work_re, *yi = work_im;
+    for (const Pass& p : plan.passes)
+    {
+        switch (p.radix)
+        {
+        case 2: pass<2>(p, xr, xi, yr, yi); break;
+        case 3: pass<3>(p, xr, xi, yr, yi); break;
+        case 4: pass<4>(p, xr, xi, yr, yi); break;
+        default: pass<5>(p, xr, xi, yr, yi);
+        }
+        std::swap(xr, yr), std::swap(xi, yi);
+    }
+    if (xr != re)
+    {
+        const std::size_t size = sizeof(double) * static_cast<std::size_t>(plan.length) * LANES;
+        std::memcpy(re, xr, size), std::memcpy(im, xi, size);
+    }
+}
+
+constexpr int at(int d, int i, int j)           // the place of ij among 00, 11, (22), 01, (02, 12)
+{
+    return i == j ? i : d == 2 ? 2 : i + j + 2;
+}
+
+/* in: u_i, then L_ij = d_j u_i, then Theta. out: u_i u_j, then u_k Theta_ij, then (L Theta + Theta L^T)_ij. */
+template <int D>
+void products(bool heat, const double* const* in, double* const* out, int count)
+{
+    constexpr int S = D * (D + 1) / 2;
+    for (int i = 0; i < D; i++)
+        for (int j = i; j < D; j++)
+        {
+            const double *const a = in[i], *const b = in[j];
+            double* const to = out[at(D, i, j)];
+#pragma omp simd
+            for (int q = 0; q < count; q++) to[q] = a[q] * b[q];
+        }
+    if (!heat) return;
+    const double *const *const L = in + D, *const *const T = L + D * D;
+    for (int k = 0; k < D; k++)
+        for (int s = 0; s < S; s++)
+        {
+            const double *const a = in[k], *const b = T[s];
+            double* const to = out[S + k * S + s];
+#pragma omp simd
+            for (int q = 0; q < count; q++) to[q] = a[q] * b[q];
+        }
+    for (int i = 0; i < D; i++)
+        for (int j = i; j < D; j++)
+        {
+            const double *l[D], *t[D], *m[D], *v[D];
+            for (int k = 0; k < D; k++) l[k] = L[i * D + k], t[k] = T[at(D, k, j)], m[k] = L[j * D + k], v[k] = T[at(D, i, k)];
+            double* const to = out[S + D * S + at(D, i, j)];
+#pragma omp simd
+            for (int q = 0; q < count; q++)
+            {
+                double sum = 0;
+                for (int k = 0; k < D; k++) sum += l[k][q] * t[k][q] + v[k][q] * m[k][q];
+                to[q] = sum;
+            }
+        }
+}
+
+void any_products(int dimensions, bool heat, const double* const* in, double* const* out, int count)
+{
+    if (dimensions == 2) products<2>(heat, in, out, count);
+    else products<3>(heat, in, out, count);
+}
+
+} // namespace
+
+Kernels VARIANT() { return {transform, any_products}; }
+
+} // namespace flowfield

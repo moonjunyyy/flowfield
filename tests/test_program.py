@@ -1,0 +1,47 @@
+import csv
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+
+from flowfield import model
+from flowfield.gradients import invariants, summary, trade
+from flowfield.fluid import Fluid, Settings
+
+
+def run(*arguments):
+    return subprocess.run([sys.executable, "-m", "flowfield", *map(str, arguments)], capture_output=True, text=True)
+
+
+def test_without_a_window(tmp_path):
+    _run = run("--grid", 32, "--until", 0.5, "--picture", tmp_path / "a.png", "--table", tmp_path / "a.csv", "--pixels", 64)
+    assert _run.returncode == 0, _run.stderr
+    assert (tmp_path / "a.png").read_bytes()[:4] == b"\x89PNG"
+    with open(tmp_path / "a.csv") as f:
+        _rows = list(csv.DictReader(f))
+    assert abs(sum(float(_rows[-1][_k]) - float(_rows[0][_k]) for _k in ("motion", "warmth"))) < 1e-6
+
+
+@pytest.mark.parametrize("dimensions,equation", [(2, "field"), (2, "newton"), (3, "field"), (3, "newton")])
+@pytest.mark.parametrize("show", model.SHOWN)
+def test_every_picture(dimensions, equation, show):
+    _f = Fluid(model.ProgramSettings(dimensions=dimensions, grid=16, equation=equation, start="random"), threads=1)
+    _f.advance(0.02)
+    _p = model.plane(_f, show)
+    assert _p.shape == (16, 16) and np.isfinite(_p).all()
+
+
+def test_a_viscosity_only_gives():
+    _f = Fluid(Settings(dimensions=3, grid=16, start="random"), threads=1)
+    _L = _f.fields()[1]
+    _t = np.eye(3)[..., None, None, None] - 0.1 * (_L + _L.swapaxes(0, 1))
+    _trade = trade(_L, _t)
+    assert abs(_trade["tied"] - 1) < 1e-12 and _trade["returned"] == 0
+
+
+def test_a_turning_place_and_a_stretched_one():
+    _turn = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 0]], float)[..., None]
+    _Q, _R = invariants(_turn)
+    assert abs(_Q[0] - 1) < 1e-14 and _R[0] == 0
+    assert summary((_turn + np.diag([-0.1, -0.1, 0.2])[..., None]))["stretched vortices (Q>0, R<0)"] == 1
