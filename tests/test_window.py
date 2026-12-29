@@ -32,8 +32,8 @@ def user(window, until):
         until(lambda: window.settings.order == order and window.state.fluid.settings.order == order, "the order")
         time.sleep(0.3)
         assert "t = " in window.status_line and "µm" in window.status_line, window.status_line
-    window.set("tau", 0.3, tell=True)
-    until(lambda: "tau 0.3" in window.settings.scene, "the line of the scene that says tau")
+    window.set("damping", 3.5, tell=True)
+    until(lambda: "damping 3.5" in window.settings.scene, "the line of the scene that says it")
     window.set("until", 3.0, tell=True)
     until(lambda: len(window.state.rows) == 61, "the fluid going on")
     for stage, x, y in (("begin", 1.0, 1.0), ("move", 2.0, 2.0), ("end", 2.0, 2.0)):

@@ -1,9 +1,9 @@
 """What the numbers of the box are in metres, seconds and kelvins, when it is read as a gas.
 
 The equation has no size of its own. A gas has two numbers that settle it: the variance of its velocities R T, which is `heat` here, and its
-kinematic viscosity, which is heat times tau here. So the box is as long, and a velocity of 1 as fast, as they say:
+kinematic viscosity, which is the diffusion coefficient of momentum here (heat = diffusion x damping). So the box is as long, and a velocity of 1 as fast, as they say:
 
-    velocity = sqrt(R T / heat)        length = viscosity / (heat tau velocity)        time = length / velocity
+    velocity = sqrt(R T / heat)        length = viscosity / (diffusion velocity)        time = length / velocity
 """
 import math
 from typing import NamedTuple
@@ -27,10 +27,11 @@ GASES = {"air": Gas(say("air", "공기"), 287.05, 1.57e-5), "argon": Gas(say("ar
 class Units:
     """How much one of the box is: velocity m/s, length m, time s, density kg/m^3, pressure Pa, warmth K."""
 
-    def __init__(self, gas, heat, tau):
-        self.gas = _g = GASES[gas]
+    def __init__(self, gas, damping, diffusion):
+        self.gas, heat = GASES[gas], diffusion * damping
+        _g = self.gas
         self.velocity = math.sqrt(_g.constant * ROOM / heat)
-        self.length = _g.viscosity / (heat * tau * self.velocity)
+        self.length = _g.viscosity / (diffusion * self.velocity)
         self.time = self.length / self.velocity
         self.density = ATMOSPHERE / (_g.constant * ROOM)
         self.pressure = self.density * self.velocity**2

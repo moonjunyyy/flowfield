@@ -57,7 +57,7 @@ def test_what_cannot_be_read_is_said_with_its_line(line):
 
 def test_settings_in_a_scene():
     _s, _scene = model.scene_of(model.ProgramSettings(scene="tau 0.3\norder 3\nheat 0.5\nheat 2 circle at 1 1 size 1\n"))
-    assert (_s.tau, _s.order, _s.heat, len(_scene.items)) == (0.3, 3, 0.5, 1)
+    assert (_s.order, len(_scene.items)) == (3, 1) and abs(_s.tau - 0.3) < 1e-9 and abs(_s.heat - 0.5) < 1e-9
     with pytest.raises(ValueError):
         model.scene_of(model.ProgramSettings(scene="tau 1000\n"))
 

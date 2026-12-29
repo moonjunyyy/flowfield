@@ -66,7 +66,7 @@ uv run python -m flowfield --help              # 모든 설정과 기본값
 
 ### 단위
 
-식에는 제 크기가 없다. 기체 하나를 정하면 온도(300 K)가 속도 1 의 크기를, 점성이 길이 1 의 크기를 정한다. 그래서 기본 설정의 상자는 공기로 폭 59 µm 이고 바람 1 은 208 m/s 다. 더 큰 물체를 보려면 `tau` 를 줄여야 한다. `--medium` 은 `air`, `argon`, `helium`, `none`(식의 수 그대로).
+식에는 제 크기가 없다. 기체 하나를 정하면 온도(300 K)가 속도 1 의 크기를, 점성이 길이 1 의 크기를 정한다. 그래서 기본 설정의 상자는 공기로 폭 59 µm 이고 바람 1 은 208 m/s 다. 확산계수를 줄이면 같은 상자가 더 큰 물체로 읽힌다. `--medium` 은 `air`, `argon`, `helium`, `none`(식의 수 그대로).
 
 ### 창
 
@@ -96,7 +96,7 @@ flow 0 1 circle at 4 1 size 0.5                   # 그 속도로 미는 자리
 heat 2 circle at 4 4 size 0.5                     # 그 열로 데우는 자리
 start random                                      # 처음 속도: still, layers, random, taylor-green
 u = sin(x) * cos(y)                               # 또는 식으로 (v =, w =, heat = 도)
-tau 0.05                                          # 설정도 이름 그대로
+damping 20                                        # 설정도 이름 그대로: 감쇠계수 γ, 확산계수는 diffusion 0.05
 ```
 
 - 모양: `circle`, `ball`, `box`, `line`, `polygon`, `where`, `picture`, `model`, `drawing`. 앞에 `outside` 를 붙이면 그 바깥이다(`wall outside circle ..` 은 둥근 통).
@@ -133,8 +133,8 @@ grains 200 ball size 0.05 shake 0.00001 fall 0 -1
 | `--equation` | field | `field`: 유속과 열텐서, `newton`: 점성이 열·τ 인 나비에–스토크스 |
 | `--start` | layers | 처음 속도(제곱평균 1): `layers`, `random`, `taylor-green`, `still` |
 | `--order` | 2 | 속도 분포를 몇 차 누적량까지 따라갈지(2, 3, 4) |
-| `--tau` | 0.05 | Θ 가 둥글어지는 시간 |
-| `--heat` | 1.0 | 처음 열(한 방향 속도의 분산) |
+| `--damping` | 20 | 감쇠계수 γ = 1/τ. 찌그러진 속도 분산 Θ 가 다시 둥글어지는 빠르기 |
+| `--diffusion` | 0.05 | 운동량 확산계수(동점성) ν = Θτ. 처음 열은 ν γ 다. 예전의 `--tau`, `--heat` 와 장면의 `tau`, `heat 2` 도 읽는다 |
 | `--bath` / `--no-bath` | 끔 | 열을 밖에서 붙든다. 끄면 열이 유체 안에 남고 에너지가 보존된다 |
 | `--cut` / `--no-cut` | 켬 | D 를 넣는다 |
 | `--close` | 3e-3 | D 를 그 크기의 이만큼까지 맞춘다 |

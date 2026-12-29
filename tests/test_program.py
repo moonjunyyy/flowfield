@@ -68,6 +68,15 @@ def test_specks_go_with_the_fluid():
 def test_units_of_air():
     """The heat of the box is R T, and heat times tau its viscosity."""
     from flowfield.units import ROOM, Units
-    u = Units("air", 2.0, 0.004)
+    u = Units("air", 250.0, 0.008)
     assert abs(2.0 * u.velocity**2 / (287.05 * ROOM) - 1) < 1e-12 and abs(2.0 * 0.004 * u.velocity * u.length / 1.57e-5 - 1) < 1e-12
     assert abs(2.0 * u.pressure / 101325 - 1) < 1e-12 and 50e-6 < 2 * 3.14159 * u.length < 70e-6
+
+
+def test_what_earlier_versions_wrote():
+    """tau and heat are the same fluid as their coefficients; a place that is warmed is no coefficient."""
+    from flowfield.model import ProgramSettings, scene_of
+    s, scene = scene_of(ProgramSettings(scene="tau 0.02\nheat 2  # warm\nheat 6 circle at 50% 50% size 1\n"))
+    assert abs(s.tau - 0.02) < 1e-12 and abs(s.heat - 2) < 1e-12 and len(scene.items) == 1
+    s, _ = scene_of(ProgramSettings(scene="damping 100\ndiffusion 0.03\n"))
+    assert abs(s.heat - 3) < 1e-12 and abs(s.tau - 0.01) < 1e-12

@@ -1,5 +1,7 @@
 """The program: the fluid as a simulator (m00nny_utils.simulator): its scenes, what is shown of it, its story in time."""
 import dataclasses
+import re
+import sys
 
 import numpy as np
 from m00nny_utils.simulator import program
@@ -16,21 +18,21 @@ from .units import GASES, Units
 VIEWS = {
     "spin": View(say("spin", "회전"), say("Which way it turns", "도는 방향"), say("clockwise", "시계 방향"), say("none", "안 돎"), say("the other way", "반시계 방향"), False, glyphs.show("spin")),
     "speed": View(say("speed", "빠르기"), say("How fast it goes", "빠르기"), say("still", "멈춤"), "", say("fast", "빠름"), True, glyphs.show("speed")),
-    "warmth": View(say("heat", "열"), say("Heat, against the beginning", "처음보다 뜨거운가"), say("colder", "식음"), say("the same", "그대로"), say("hotter", "데워짐"), False, glyphs.show("warmth")),
+    "warmth": View(say("warmth", "온도"), say("Temperature, against the beginning", "처음과의 온도 차"), say("colder", "식음"), "", say("hotter", "데워짐"), False, glyphs.show("warmth")),
     "pressure": View(say("pressure", "압력"), say("Pressure, against its mean", "평균보다 센 압력인가"), say("low", "낮음"), say("mean", "평균"), say("high", "높음"), False, glyphs.show("pressure")),
     "density": View(say("density", "밀도"), say("Density, against the beginning", "처음보다 빽빽한가"), say("thin", "옅음"), say("the same", "그대로"), say("dense", "짙음"), False, glyphs.show("density")),
-    "lopsided": View(say("shape", "찌그러짐"), say("How far the heat is from round", "열이 찌그러진 정도"), say("round", "둥긂"), "", say("stretched", "길쭉함"), True, glyphs.show("lopsided")),
+    "lopsided": View(say("shape", "찌그러짐"), say("How far the velocity variance is from round", "속도 분산이 찌그러진 정도"), say("round", "둥긂"), "", say("stretched", "길쭉함"), True, glyphs.show("lopsided")),
     "grains": View(say("grains", "입자"), say("How much of a place is grains", "입자가 차지한 정도"), say("none", "없음"), "", say("crowded", "빽빽함"), True, glyphs.show("grains")),
     "trade": View(say("trade", "주고받기"), say("Motion and heat trade", "운동과 열의 주고받기"), say("heat to motion", "열 → 운동"), say("none", "없음"), say("motion to heat", "운동 → 열"), False, glyphs.show("trade"))}
 EXAMPLES = {
-    "ball": Example(say("ball", "공"), "wind 1 0\nwall circle at 25% 51% size 0.8\nheat 2\ntau 0.004\n", glyphs.example("ball")),
-    "pipe": Example(say("neck", "좁은 목"), "wind 0.5 0\nwall where abs(y - pi) > 1.7 - 1.0 * exp(-(x - 2.5)^2 / 0.3)\nheat 2\ntau 0.004\n", glyphs.example("pipe")),
-    "paddle": Example(say("paddle", "날개"), "start still\nwall box at 50% 50% size 3 0.35 turning 1\nheat 2\ntau 0.004\n", glyphs.example("paddle")),
-    "heater": Example(say("heater", "데우기"), "wind 0.6 0\nheat 6 circle at 25% 50% size 0.7\nheat 2\ntau 0.004\n", glyphs.example("heater")),
-    "layers": Example(say("layers", "스치기"), "start layers\nheat 2\ntau 0.004\n", glyphs.example("layers")),
-    "random": Example(say("random", "마구"), "start random\nheat 2\ntau 0.004\n", glyphs.example("random")),
-    "vortices": Example(say("swirls", "소용돌이"), "u = sin(x) * cos(y) + 0.1 * sin(2*y)\nv = -cos(x) * sin(y)\nheat 2\ntau 0.004\n", glyphs.example("vortices")),
-    "ink": Example(say("ink", "잉크"), "wind 0.5 0\nwall where abs(y - pi) > 1.7 - 1.0 * exp(-(x - 2.5)^2 / 0.3)\ngrains 110 rod size 0.5 0.04 density 1.4\ngrains 2% ball size 0.12 density 2.2\nheat 2\ntau 0.02\n", glyphs.example("ink")),
+    "ball": Example(say("ball", "공"), "wind 1 0\nwall circle at 25% 51% size 0.8\ndamping 250\ndiffusion 0.008\n", glyphs.example("ball")),
+    "pipe": Example(say("neck", "좁은 목"), "wind 0.5 0\nwall where abs(y - pi) > 1.7 - 1.0 * exp(-(x - 2.5)^2 / 0.3)\ndamping 250\ndiffusion 0.008\n", glyphs.example("pipe")),
+    "paddle": Example(say("paddle", "날개"), "start still\nwall box at 50% 50% size 3 0.35 turning 1\ndamping 250\ndiffusion 0.008\n", glyphs.example("paddle")),
+    "heater": Example(say("heater", "데우기"), "wind 0.6 0\nheat 6 circle at 25% 50% size 0.7\ndamping 250\ndiffusion 0.008\n", glyphs.example("heater")),
+    "layers": Example(say("layers", "스치기"), "start layers\ndamping 250\ndiffusion 0.008\n", glyphs.example("layers")),
+    "random": Example(say("random", "마구"), "start random\ndamping 250\ndiffusion 0.008\n", glyphs.example("random")),
+    "vortices": Example(say("swirls", "소용돌이"), "u = sin(x) * cos(y) + 0.1 * sin(2*y)\nv = -cos(x) * sin(y)\ndamping 250\ndiffusion 0.008\n", glyphs.example("vortices")),
+    "ink": Example(say("ink", "잉크"), "wind 0.5 0\nwall where abs(y - pi) > 1.7 - 1.0 * exp(-(x - 2.5)^2 / 0.3)\ngrains 110 rod size 0.5 0.04 density 1.4\ngrains 2% ball size 0.12 density 2.2\ndamping 50\ndiffusion 0.04\n", glyphs.example("ink")),
     "own": Example(say("mine", "내 것"), "", glyphs.example("own"))}
 GROUPS = {
     "begin": (say("Begin", "시작"), say("Take an example, then change it below.", "예를 하나 고른 뒤 아래 단계에서 바꿉니다.")),
@@ -51,8 +53,10 @@ class ProgramSettings:
     example: str = program.begin_with(EXAMPLES)
     show: str = program.look_at(VIEWS)
     medium: str = param("air", choices=(*GASES, "none"), names=[*(_g.name for _g in GASES.values()), say("none: numbers of the equation", "없음: 식의 수 그대로")], group="medium", label=say("Read as, at 300 K and 1 atm", "300 K, 1 기압의"), help="The equation has no size of its own; the gas gives it one")
-    tau: float = of(Settings, "tau", group="medium", log=True, glyph=glyphs.tau, label=say("Memory  τ", "기억  τ"))
-    heat: float = of(Settings, "heat", group="medium", log=True, glyph=glyphs.heat, label=say("Heat", "열"))
+    damping: float = param(20.0, low=0.1, high=1000.0, log=True, group="medium", glyph=lambda _v: glyphs.tau(1 / _v), label=say("Damping coefficient  γ", "감쇠계수  γ"),
+                          help="How fast a lopsided heat becomes round again: 1 over the time that takes")
+    diffusion: float = param(0.05, low=1e-5, high=100.0, log=True, group="medium", glyph=lambda _v: glyphs.heat(min(250 * _v, 100)), label=say("Diffusion coefficient of momentum  ν", "운동량 확산계수  ν"),
+                            help="The kinematic viscosity, which is the heat over the damping")
     pause: bool = program.pause()
     again: bool = program.again()
     file: bool = program.file()
@@ -72,6 +76,15 @@ class ProgramSettings:
     seed: int = of(Settings, "seed", group="applied", more=True, label=say("Seed", "난수"))
     close: float = of(Settings, "close", group="solve", more=True, log=True, label=say("Closeness of D", "D 의 정밀도"))
     until: float = param(10.0, low=0.1, high=1000.0, group="solve", label=say("Until", "끝 시간"), help="The time at which it stops")
+
+    @property
+    def tau(self):
+        return 1 / self.damping
+
+    @property
+    def heat(self):
+        """The variance of the velocities along a line."""
+        return self.diffusion * self.damping
 
 
 @dataclasses.dataclass
@@ -93,6 +106,25 @@ class Flowfield(Simulator):
     Settings, Scene = ProgramSettings, Scene
     LOOKS = Simulator.LOOKS | {"graph", "medium"}
     FRESH = frozenset({"dimensions", "grid", "start", "seed"})
+
+    def main(self, argv=None):
+        """--tau and --heat of earlier versions are still understood."""
+        _words = [_p for _w in (sys.argv[1:] if argv is None else argv) for _p in (_w.split("=", 1) if _w.startswith(("--tau=", "--heat=")) else (_w,))]
+        _old = {}
+        for _name in ("tau", "heat"):
+            while f"--{_name}" in _words[:-1]:
+                _i = _words.index(f"--{_name}")
+                _old[_name] = _words[_i + 1]
+                del _words[_i:_i + 2]
+        return super().main(_words + [_w for _l in _coefficients(_old.get("tau"), _old.get("heat")) for _w in (f"--{_l.split()[0]}", _l.split()[1])])
+
+    def read(self, text):
+        """The lines `tau 0.02` and `heat 2` of earlier versions, as the coefficients they are; `heat 6 circle ..` is a place that is warmed."""
+        _old = {_n: re.findall(rf"(?m)^\s*{_n}\s+([\d.eE+-]+)\s*(?:#.*)?$", text) for _n in ("tau", "heat")}
+        if not any(_old.values()):
+            return text
+        _lines = [_l for _l in text.splitlines() if not re.match(r"\s*(tau|heat)\s+[\d.eE+-]+\s*(#.*)?$", _l)]
+        return "\n".join(_lines + _coefficients(*(_old[_n][-1] if _old[_n] else None for _n in ("tau", "heat")))) + "\n"
 
     def window(self, settings):
         if settings.until == ProgramSettings.until:
@@ -119,7 +151,7 @@ class Flowfield(Simulator):
 
     @staticmethod
     def units(settings):
-        return None if settings.medium == "none" else Units(settings.medium, settings.heat, settings.tau)
+        return None if settings.medium == "none" else Units(settings.medium, settings.damping, settings.diffusion)
 
     def _of_one(self, settings):
         """(how much a 1 of what is shown is, its unit)."""
@@ -166,7 +198,7 @@ class Flowfield(Simulator):
         if _units is None:
             return _line
         return say(f"As {_units.gas.name}: the box is {said(_units.length * SIDE, 'm')} wide, a speed of 1 is {_units.velocity:.3g} m/s, {said(state.time * _units.time, 's')} have passed.   ",
-                   f"{_units.gas.name}(으)로 읽으면: 상자 폭 {said(_units.length * SIDE, 'm')}, 속도 1 은 {_units.velocity:.3g} m/s, {said(state.time * _units.time, 's')} 지남.   ") + _line
+                   f"{_units.gas.name} 300 K 기준: 상자 폭 {said(_units.length * SIDE, 'm')}, 속도 1 은 {_units.velocity:.3g} m/s, {said(state.time * _units.time, 's')} 지남.   ") + _line
 
     def flow(self, state, settings):
         _fluid, _at = state.fluid, _cut(state.fluid)
@@ -186,6 +218,15 @@ class Flowfield(Simulator):
 
     def table(self, state, settings, scene):
         return list(state.rows[0]), [list(_r.values()) for _r in state.rows]
+
+
+def _coefficients(tau, heat):
+    """The lines that say the same in coefficients; None: not said."""
+    if tau is None and heat is None:
+        return []
+    _p = ProgramSettings()
+    _tau, _heat = float(tau) if tau is not None else _p.tau, float(heat) if heat is not None else _p.heat
+    return [f"damping {1 / _tau:.12g}", f"diffusion {_heat * _tau:.12g}"]
 
 
 def scene_of(settings, folder=None):
