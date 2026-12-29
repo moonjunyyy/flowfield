@@ -7,9 +7,12 @@ import numpy as np
 import pytest
 from m00nny_utils.util.png import save_png
 
-from flowfield import files, model
+from m00nny_utils.simulator import files
+from m00nny_utils.simulator.scene import SceneError
+
+from flowfield import model
 from flowfield.fluid import Fluid, Settings
-from flowfield.scene import SIDE, Scene, SceneError, line_for
+from flowfield.scene import SIDE, Scene
 
 SCENES = os.path.join(os.path.dirname(__file__), "..", "scenes")
 
@@ -86,7 +89,7 @@ def test_a_picture(tmp_path):
     _s = solid('wall picture "a.png" at 50% 50% size 4', folder=tmp_path)
     assert abs(size(_s) - 1) < 0.05
     assert _s[tuple(int(_c / SIDE * 64) for _c in (SIDE / 2 - 1.5, SIDE / 2 + 0.5))] == 1
-    assert line_for("b/a.png").startswith("wall picture") and line_for("a.txt") is None
+    assert model.Flowfield().line_for("b/a.png").startswith("wall picture") and model.Flowfield().line_for("a.txt") is None
 
 
 @pytest.mark.parametrize("way", range(5))

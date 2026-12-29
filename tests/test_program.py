@@ -24,7 +24,7 @@ def test_without_a_window(tmp_path):
 
 
 @pytest.mark.parametrize("dimensions,equation", [(2, "field"), (2, "newton"), (3, "field"), (3, "newton")])
-@pytest.mark.parametrize("show", model.SHOWN)
+@pytest.mark.parametrize("show", model.VIEWS)
 def test_every_picture(dimensions, equation, show):
     _f = Fluid(model.ProgramSettings(dimensions=dimensions, grid=16, equation=equation, start="random"), threads=1)
     _f.advance(0.02)
@@ -55,8 +55,8 @@ def test_a_scene_without_a_window(tmp_path):
 
 
 def test_specks_go_with_the_fluid():
-    from flowfield.tracers import KEPT, Tracers
-    _t = Tracers(50)
+    from m00nny_utils.simulator.tracers import KEPT, Tracers
+    _t = Tracers(0.0, 2 * np.pi, 50)
     _t._age[:] = 0
     _before = _t._trail[-1].copy()
     _t.move(np.stack([np.full((16, 16), 0.5), np.zeros((16, 16))]), None, 0.2)

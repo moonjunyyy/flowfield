@@ -38,7 +38,7 @@
 - C++20 컴파일러와 CMake 3.18 이상. C++ 부분은 처음 import 할 때 한 번 빌드된다.
 - 창을 띄우려면 시스템의 GTK 4 개발 패키지(4.10 이상): `libgtk-4-dev`(Debian · Ubuntu), `gtk4-devel`(Fedora), `brew install gtk4`(macOS). 없으면 `--picture` 와 `--table` 만 된다.
 - 그림(`--picture`)은 창이 없어도 OpenGL 로 그린다. Linux 에서는 EGL 이나 GL 라이브러리가 있어야 한다: `libegl1`(Debian · Ubuntu), `mesa-libEGL`(Fedora). macOS 는 시스템의 것을 쓴다.
-- [m00nny_utils](https://github.com/moonjunyyy/m00nny_utils) 가 창, 그림, 빌드를 맡는다. 의존성으로 적혀 있어 GitHub 에서 함께 받아진다.
+- [m00nny_utils](https://github.com/moonjunyyy/m00nny_utils) 가 시뮬레이터의 틀(창, 장면 글, 파일 읽기, 명령줄)과 빌드를 맡는다. 의존성으로 적혀 있어 GitHub 에서 함께 받아진다.
 
 ## 설치
 
@@ -71,7 +71,7 @@ uv run python -m flowfield --help              # 모든 설정과 기본값
 - **장면**: 지금 놓인 것이 모두 글로 적혀 있다. 그린 것도, 끌어다 놓은 파일도 여기 한 줄로 들어온다. 고치고 Ctrl+Enter. 틀린 줄은 아래에 몇 번째 줄인지 나온다.
 - 그림(PNG, JPG ..), SVG, STL, OBJ, 장면 파일은 창에 끌어다 놓거나 `파일 ..` 로 연다.
 - 아래 곡선은 운동 에너지와, 처음보다 늘어난 열과, 둘의 합이다. 밖에서 아무것도 하지 않으면 합은 평평하다.
-- 접힌 `⋯` 안에 격자, 차원, 절단 차수, 방정식 같은 나머지가 있다. 말은 시스템 언어를 따른다(`FLOWFIELD_LANG=ko` 또는 `en`).
+- 접힌 `⋯` 안에 격자, 차원, 절단 차수, 방정식 같은 나머지가 있다. 말은 시스템 언어를 따른다(`M00NNY_LANG=ko` 또는 `en`).
 
 ### 장면
 
@@ -241,12 +241,12 @@ uv run python studies/wave.py
 | 자리 | 하는 일 |
 |---|---|
 | `flowfield/fluid.py` | 설정, 시작 상태, 배열; `Fluid` |
-| `flowfield/model.py` | 프로그램이 보이는 것: 단면, 시간에 따른 값 |
+| `flowfield/model.py` | m00nny_utils 의 시뮬레이터로서의 프로그램: 예, 보기, 설정, 단면, 시간에 따른 값 |
 | `flowfield/gradients.py` | 자리마다 속도 기울기의 꼴과, 거기서 운동과 열이 주고받는 양 |
-| `flowfield/scene.py`, `flowfield/files.py` | 장면의 글을 읽고, 그림·SVG·STL·OBJ·투사도를 모양으로 바꾼다 |
-| `flowfield/window.py`, `flowfield/glyphs.py`, `flowfield/tracers.py`, `flowfield/words.py` | 창, 작은 그림, 알갱이, 한국어와 영어 |
+| `flowfield/scene.py` | 장면에서 유체에만 있는 말(바람, 밀기, 열, 시작 속도)과, 놓인 것이 유체를 붙드는 법. 모양과 파일은 시뮬레이터가 읽는다 |
+| `flowfield/glyphs.py` | 조절판의 작은 그림 |
 | `scenes/` | 장면의 예 |
 | `flowfield/native.py`, `flowfield/CMakeLists.txt` | C++ 부분을 처음 import 할 때 빌드해 불러온다 |
-| `flowfield/csrc/` | 방정식(`flow.h`, `flow.cpp`), 누적량의 사다리(`ladder.*`), 모양의 속(`solid.*`), 여덟 줄씩 하는 변환(`lanes.*`), 파이썬 바인딩(`module.cpp`) |
+| `flowfield/csrc/` | 밀도를 고정한 유체(`flow.*`), 기체(`gas.*`), 누적량의 사다리(`ladder.*`), 여덟 줄씩 하는 변환(`lanes.*`), 파이썬 바인딩(`module.cpp`) |
 | `studies/` | 위 결과를 낸 스크립트와 원자료 |
 | `tests/` | 시험 |
