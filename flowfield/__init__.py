@@ -2,7 +2,7 @@
 import m00nny_utils
 
 __version__ = "0.6.0"
-NEEDS = (1, 4)                                  # of m00nny_utils: as pyproject.toml asks for it
+NEEDS = (1, 5)                                  # of m00nny_utils: as pyproject.toml asks for it
 
 _has = getattr(m00nny_utils, "__version__", "1.0.0")
 if tuple(map(int, _has.split(".")[:2])) < NEEDS:        # before something new is asked for and fails with a word of Python's

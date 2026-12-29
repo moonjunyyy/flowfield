@@ -1,5 +1,12 @@
 # 바뀐 것
 
+## 0.7.0
+
+- 장면을 wavefield 와 같은 말로 적는다: `size(x=60, y=60)`, `region("wall", x=(20, 28), y=(0, 10))`, `wind(200)`, `temperature("wire", 600)`. 길이는 µm, 속도는 m/s, 온도는 K 이고 감쇠 · 확산 계수는 기체와 상자 크기에서 나온다. `python -m flowfield` 가 이 창이다(`flowfield/deck.py`).
+- `tilt`, `move`, `turn`, `heater`, `grains`, `begin`, `run`, `model`. 길이보다 낮은 상자는 위아래가 벽인 관이다.
+- 식의 수로 적는 예전 장면은 `python -m flowfield lines`. `.txt` 는 알아서 그리로 간다.
+- m00nny_utils 1.5 가 필요하다.
+
 ## 0.6.0
 
 - 단위: 상자를 기체(공기 · 아르곤 · 헬륨, 300 K, 1 기압)로 읽어 자, 색, 곡선, 상태줄에 µm, m/s, kPa, K, ns 를 적는다. 식에는 제 크기가 없지만 기체의 온도와 점성이 정하면 하나로 정해진다(`flowfield/units.py`). `--medium none` 이면 예전처럼 식의 수 그대로다.

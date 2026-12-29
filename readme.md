@@ -59,10 +59,43 @@ pip install -e .
 
 ```sh
 uv run python -m flowfield                     # 창
-uv run python -m flowfield --scene scenes/wing.txt --show speed
-uv run python -m flowfield --dimensions 3 --grid 64 --start random --until 5 --picture a.png --table a.csv     # 창 없이
+uv run python -m flowfield scenes/flap.py       # 내 스크립트. 다른 편집기에서 저장하면 창이 따라온다
+uv run python -m flowfield scenes/flap.py --show pressure --picture a.png --table a.csv     # 창 없이
+uv run python -m flowfield scenes/wing.txt      # 식의 수로 적은 예전 장면
+uv run python -m flowfield lines --dimensions 3 --grid 64 --start random --until 5 --picture a.png --table a.csv     # 창 없이
 uv run python -m flowfield --help              # 모든 설정과 기본값
 ```
+
+### 스크립트
+
+µm, m/s, K 로 적는다. x 는 옆, y 는 위, z 는 안쪽이다.
+
+```python
+size(x=60, y=32)                          # 길이보다 낮으면 위아래가 벽인 관. z=60 을 주면 3차원
+fluid(air)                                # argon, helium. 300 K, 1 기압
+
+region("below", x=(20, 28), y=(0, 10), round=3)
+region("above", x=(20, 28), y=(22, 32), round=3)
+circle("wire", at=(45, 16), diameter=3)
+temperature("wire", 600)
+
+wind(100)
+```
+
+| 말 | 뜻 |
+|---|---|
+| `region`, `circle`, `polygon`, `cylinder`, `drawing` | 단단한 것. wavefield 와 같은 말이고 재료는 없다 |
+| `tilt(이름, 도)`, `move(이름, (u, v))`, `turn(이름, µs 에 몇 바퀴)` | 기울이기, 움직이기, 돌리기 |
+| `wind(200)`, `wind((200, 20))` | 들어오는 바람 |
+| `temperature(이름, K)`, `heater(이름, K, x, y)` | 물체의 온도, 유체가 지나가는 데우는 자리 |
+| `grains(120, diameter=1.2, length=None, density=2200)` | 공, 또는 막대. 개수나 `"2%"` |
+| `begin("random")`, `begin(lambda x, y: (u, v))` | 처음 속도 |
+| `mesh(0.5)`, `run(until=500)` | 칸(µm), 끝 시각(ns) |
+| `model("field", order=2, compressible=True, inner=0)` | 방정식. `"newton"` 은 나비에–스토크스 |
+
+상자는 정사각형이고 한쪽으로 나간 것은 반대쪽에서 들어온다. 한 변이 짧으면 남는 자리는 벽이다. 감쇠계수와 확산계수는 적지 않는다: 기체의 점성과 온도, 상자의 길이가 정한다.
+
+아래의 창과 장면은 `python -m flowfield lines`, 식의 수로 적는 쪽의 설명이다.
 
 ### 단위
 

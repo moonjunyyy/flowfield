@@ -11,7 +11,7 @@ from flowfield.fluid import Fluid, Settings
 
 
 def run(*arguments):
-    return subprocess.run([sys.executable, "-m", "flowfield", *map(str, arguments)], capture_output=True, text=True)
+    return subprocess.run([sys.executable, "-m", "flowfield", "lines", *map(str, arguments)], capture_output=True, text=True)
 
 
 def test_without_a_window(tmp_path):
