@@ -22,12 +22,18 @@ of a short tau the sound then runs at sqrt((1 + 2 / (dimensions + inner)) heat):
 With `newton` it is the gas of Navier, Stokes and Fourier: what the equations above become when tau is short, to the first order in
 tau (viscosity heat * tau of each place's heat).
 
+With `order` 3 or 4 the third and fourth cumulants of the velocities are followed too (ladder.h): what is carried are then the moments
+rho m_I up to that order, the flux of each along n is rho m_(I n), and D stands at the last cumulant kept. A place whose third or
+fourth cumulant is so large that such a gas would have no speeds of its own (measure: held_back) keeps only a part of it.
+
+`power` is the energy given in a unit of time to the widest motions (wave numbers up to `reach`), and no momentum with it.
+
 The box is cut into cells. What goes over a face goes out of one and into the other, so mass, momentum and energy are kept to the
 last digit; the values between are parabolas that make no new extreme, so a shock stays a step.
 */
 struct GasMeasure : Measure
 {
-    double least_density = 1e300, most_density = 0, mach = 0;       // mach: the farthest speed against that of sound there
+    double least_density = 1e300, most_density = 0, mach = 0, held_back = 0;       // held_back: a share of the places; mach: the farthest speed against that of sound there
 };
 
 class Gas
@@ -46,13 +52,18 @@ public:
     void push(double* out);                                 // what the fluid has given to what holds it since the last time, [dimensions]; not to where the density is given
     int turns = 0;
     const Law law;
-    const int inner, pairs, values;                         // values: rho, u, Theta (newton: one heat), the inner heat
+    const Ladder ladder;
+    const Moments moments;
+    const int inner, pairs, values;                         // values: rho, u, Theta and the cumulants after it (newton: one heat), the inner heat
 
 private:
     struct Parts;
     void rates(const double* now, double* out);             // of what is kept, from what is kept
     void relax(double time);
     void held(double time);
+    void drive(double time);
+    double farthest() const;
+    double carried_step();
     void cut(double time);
     std::unique_ptr<Parts> own;
 };

@@ -10,7 +10,7 @@ from flowfield.gradients import summary, trade
 out, grid, seed, cut = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4] == "cut"
 for heat, tau in (map(float, pair.split(":")) for pair in sys.argv[5:]):
     began = time.time()
-    f = Fluid(Settings(dimensions=3, grid=grid, start="random", power=0.1, bath=True, heat=heat, tau=tau, seed=seed, cut=cut, close=1e-3), threads=8)
+    f = Fluid(Settings(gas=False, dimensions=3, grid=grid, start="random", power=0.1, bath=True, heat=heat, tau=tau, seed=seed, cut=cut, close=1e-3), threads=8)
     rows, line = [], {"grid": grid, "seed": seed, "cut": cut, "heat": heat, "tau": tau}
     try:
         for i in range(1, 25):

@@ -14,7 +14,7 @@ using m00nny::device::Aligned;
 using m00nny::device::Crew;
 
 constexpr double SIDE = 6.283185307179586476925;
-constexpr int GHOSTS = 2, MOST_TURNS = 150, MOST_VALUES = 11;
+constexpr int GHOSTS = 2, MOST_TURNS = 150, MOST_VALUES = 36;
 
 constexpr int at(int d, int i, int j) { return i == j ? i : d == 2 ? 2 : i + j + 2; }       // as in lanes.cpp
 
@@ -24,6 +24,31 @@ double least_of(int d, const double* t)
     double least = std::min(t[0], t[0] * t[1] - t[d] * t[d]);
     if (d == 3) least = std::min(least, t[0] * (t[1] * t[2] - t[5] * t[5]) - t[3] * (t[3] * t[2] - t[5] * t[4]) + t[4] * (t[3] * t[5] - t[1] * t[4]));
     return least;
+}
+
+constexpr double MOST_THIRD = 0.85, MOST_FOURTH = 1.5;      // of the cumulants, in heats: beyond, the speeds that carry are no longer real
+
+/* How many times its third and its fourth cumulants a place could keep (below 1: only a part of them); is: rho, the cumulants .. */
+void held_part(const Ladder& ladder, const double* is, double part[2])
+{
+    const int d = ladder.dimensions;
+    double heat = 0;
+    for (int i = 0; i < d; i++) heat += is[1 + d + i] / d;
+    for (int order = 3; order <= ladder.order; order++)
+    {
+        double sum = 0;
+        for (int f = ladder.first[order]; f < ladder.first[order + 1]; f++)
+        {
+            double ways = 1;                    // so many orders of its directions
+            int left = order;
+            const std::vector<int>& I = ladder.directions[f];
+            for (int i = 0; i < d; i++)
+                for (int n = static_cast<int>(std::count(I.begin(), I.end(), i)); n > 0; n--) ways = ways * left-- / n;
+            sum += ways * is[1 + f] * is[1 + f];
+        }
+        const double size = std::sqrt(sum) / std::pow(std::max(heat, 1e-300), 0.5 * order), most = order == 3 ? MOST_THIRD : MOST_FOURTH;
+        part[order - 3] = most / std::max(size, 1e-300);
+    }
 }
 
 } // namespace
@@ -104,6 +129,32 @@ struct Gas::Parts
                 }
             else
             {
+                if (gas.ladder.order > 2)
+                {
+                    static thread_local std::vector<double> room;       // the moments
+                    room.resize(static_cast<std::size_t>(gas.ladder.fields) * n);
+                    for (int f = d; f < gas.ladder.fields; f++)
+#pragma GCC ivdep
+                        for (int q = 0; q < n; q++) to[1 + f][q] = from[1 + f][q] / from[0][q];
+                    for (int f = 0; f < gas.ladder.fields; f++) std::copy(to[1 + f], to[1 + f] + n, room.data() + f * n);
+                    for (const Moments::Term& term : gas.moments.up)
+                    {
+                        double* const out = to[1 + term.to];
+                        const double *const k = to[1 + term.cumulant], *const m = room.data() + term.moment * n, share = term.share;
+#pragma GCC ivdep
+                        for (int q = 0; q < n; q++) out[q] -= share * k[q] * m[q];
+                    }
+                    double is[MOST_VALUES], part[2];
+                    for (int q = 0; q < n; q++)
+                    {
+                        for (int v = 1 + d; v <= gas.ladder.fields; v++) is[v] = to[v][q];
+                        held_part(gas.ladder, is, part);
+                        for (int order = 3; order <= gas.ladder.order; order++)
+                            if (part[order - 3] < 1)
+                                for (int f = gas.ladder.first[order]; f < gas.ladder.first[order + 1]; f++) to[1 + f][q] *= part[order - 3];
+                    }
+                }
+                else
                 for (int i = 0; i < d; i++)
                     for (int j = i; j < d; j++)
                     {
@@ -119,6 +170,21 @@ struct Gas::Parts
                 for (int g = 0; g < GHOSTS; g++) to[v][-1 - g] = to[v][n - 1 - g], to[v][n + g] = to[v][g];
         });
     }
+    /* The moments m[field] of the cumulants in is[1 + field]. */
+    static void raise(const Gas& gas, const double* is, double* m)
+    {
+        std::copy(is + 1, is + 1 + gas.ladder.fields, m);
+        for (const Moments::Term& term : gas.moments.up) m[term.to] += term.share * is[1 + term.cumulant] * m[term.moment];
+    }
+    /* The velocities of a place beside so many (a share of both) that are spread evenly about v with the heat: all cumulants. */
+    static void mix(const Gas& gas, int d, double* is, double share, const double* v, double heat)
+    {
+        double own[MOST_VALUES], other[MOST_VALUES], even[MOST_VALUES] = {};
+        for (int i = 0; i < d; i++) even[1 + i] = v[i], even[1 + d + i] = heat;
+        raise(gas, is, own), raise(gas, even, other);
+        for (int f = 0; f < gas.ladder.fields; f++) own[f] += share * (other[f] - own[f]), is[1 + f] = own[f];
+        for (const Moments::Term& term : gas.moments.up) is[1 + term.to] -= term.share * is[1 + term.cumulant] * own[term.moment];
+    }
     /* What a place keeps, of what it is: rho, u, Theta or the heat, the inner heat. */
     static void keep(const Gas& gas, int d, const double* is, double* to, long step)
     {
@@ -127,6 +193,13 @@ struct Gas::Parts
         double motion = 0;
         for (int i = 0; i < d; i++) to[(1 + i) * step] = density * is[1 + i], motion += is[1 + i] * is[1 + i];
         if (gas.law.newton) { to[(1 + d) * step] = 0.5 * density * (motion + (d + gas.inner) * is[1 + d]); return; }
+        if (gas.ladder.order > 2)
+        {
+            double m[MOST_VALUES];
+            raise(gas, is, m);
+            for (int f = d; f < gas.ladder.fields; f++) to[(1 + f) * step] = density * m[f];
+        }
+        else
         for (int i = 0; i < d; i++)
             for (int j = i; j < d; j++) to[(1 + d + at(d, i, j)) * step] = density * (is[1 + i] * is[1 + j] + is[1 + d + at(d, i, j)]);
         if (gas.inner) to[(gas.values - 1) * step] = density * is[gas.values - 1];
@@ -152,13 +225,12 @@ struct Gas::Parts
 };
 
 Gas::Gas(const Law& law, int inner, int threads)
-    : law(law), inner(inner), pairs(law.dimensions * (law.dimensions + 1) / 2), values(1 + law.dimensions + (law.newton ? 1 : pairs + (inner > 0)))
+    : law(law), ladder(law.dimensions, law.newton ? 2 : law.order), moments(ladder), inner(inner), pairs(law.dimensions * (law.dimensions + 1) / 2),
+      values(law.newton ? law.dimensions + 2 : 1 + ladder.fields + (inner > 0))
 {
     if (law.dimensions != 2 && law.dimensions != 3) throw std::invalid_argument("a gas has 2 or 3 dimensions");
     if (law.grid < 8) throw std::invalid_argument("the grid is too small");
-    if (law.order != 2) throw std::invalid_argument("a gas is followed to order 2");
-    if (law.power != 0) throw std::invalid_argument("a gas is not given power");
-    if (!(law.tau > 0) || !(law.heat > 0) || inner < 0) throw std::invalid_argument("tau and heat are above 0");
+    if (!(law.tau > 0) || !(law.heat > 0) || inner < 0 || !(law.power >= 0)) throw std::invalid_argument("tau and heat are above 0, and power not below");
     own = std::make_unique<Parts>(law, values, threads);
     set(nullptr, nullptr, nullptr);
 }
@@ -174,7 +246,7 @@ void Gas::set(const double* density, const double* u, const double* theta)
             if (!(density[q] > 0)) throw std::invalid_argument("a density is above 0 everywhere");
     p.lines([&](long r)
     {
-        double is[MOST_VALUES];
+        double is[MOST_VALUES] = {};
         for (long q = r * p.n; q < (r + 1) * p.n; q++)
         {
             is[0] = density ? density[q] : 1;
@@ -196,6 +268,11 @@ void Gas::carry(const Gas& from)
 {
     if (from.law.grid != law.grid || from.law.dimensions != law.dimensions) throw std::invalid_argument("the grids are not the same");
     const Parts& o = *from.own;
+    if (from.values == values && from.ladder.order == ladder.order && from.inner == inner && from.law.newton == law.newton)
+    {
+        std::copy(o.y.get(), o.y.get() + o.y.size, own->y.get());
+        return;
+    }
     std::vector<double> density(o.size), u(o.size * o.d), theta(o.size * pairs);
     const_cast<Gas&>(from).get(density.data(), u.data(), nullptr, theta.data());
     set(density.data(), u.data(), theta.data());
@@ -262,7 +339,8 @@ void Gas::rates(const double* now, double* out)
                 flux[v] = p.over[a].get() + v * p.size + r * n;
             }
             for (int s = 0; s < 4; s++) places[s] = in[s];
-            kernels().faces(d, a, law.newton, inner > 0, freedom, places, flux, n);
+            if (ladder.order > 2) kernels().stairs(ladder, moments, a, inner > 0, farthest(), places, flux, n);
+            else kernels().faces(d, a, law.newton, inner > 0, freedom, places, flux, n);
             if (!law.newton) continue;
             const double one = 1 / p.cell, across = 0.25 / p.cell;     // the friction and the conduction of a short tau
             const double *here[MOST_VALUES], *back[MOST_VALUES];
@@ -322,6 +400,9 @@ void Gas::rates(const double* now, double* out)
     });
 }
 
+/* The farthest speed that carries, in roots of the heat: the last zero of the Hermite polynomial of the order + 1, and some more where the spread is not even. */
+double Gas::farthest() const { return ladder.order == 2 ? std::sqrt(3.0) : 1.1 * std::sqrt(ladder.order == 3 ? 3 + std::sqrt(6.0) : 5 + std::sqrt(10.0)); }
+
 /* The spread becomes round, in half a step. What flows in a step stands between two of these halves, so with exp(- step / tau) the
 friction would be too large by (step / tau)^2 / 12; with this share it is that of tau for every step (as in lattice Boltzmann ways). */
 void Gas::relax(double time)
@@ -341,7 +422,8 @@ void Gas::relax(double time)
             for (int i = 0; i < d; i++) heat += t[i];
             heat /= freedom;
         }
-        for (int s = 0; s < pairs; s++) t[s] += part * ((s < d ? heat : 0) - t[s]);
+        if (ladder.order > 2) Parts::mix(*this, d, is, part, std::array<double, 3>{is[1], is[2], is[3]}.data(), heat);
+        else for (int s = 0; s < pairs; s++) t[s] += part * ((s < d ? heat : 0) - t[s]);
         if (inner) is[values - 1] += part * (heat - is[values - 1]);
     });
 }
@@ -375,6 +457,13 @@ void Gas::held(double time)
         if (law.newton) t[0] = (old * t[0] + put * heat) / all + mixed * square / freedom;
         else
         {
+            if (ladder.order > 2)
+            {
+                double v[3];
+                for (int i = 0; i < d; i++) v[i] = p.velocity.get()[i * p.size + q];
+                Parts::mix(*this, d, is, put / all, v, heat);
+            }
+            else
             for (int i = 0; i < d; i++)
                 for (int j = i; j < d; j++)
                 {
@@ -385,7 +474,7 @@ void Gas::held(double time)
         }
         for (int i = 0; i < d; i++)
         {
-            is[1 + i] -= put / all * slip[i];
+            if (ladder.order == 2) is[1 + i] -= put / all * slip[i];
             if (kept) p.pushed[thread][i] += before * part * slip[i] * std::pow(p.cell, d);
         }
         is[0] = all;
@@ -510,14 +599,14 @@ void Gas::cut(double time)
         while (p.directions.size() <= i) p.directions.emplace_back(N);
         return p.directions[i].get();
     };
-    std::vector<double> size;                   // of what is spread, the largest: the small ones need no more digits than it
+    const int last = ladder.first[ladder.order], parts = ladder.fields - last;         // the cumulants at the end of the ladder; the small ones need no more digits than the largest
     turns = 0;
     double whole = 0;
     for (int pass = 0; pass < 2; pass++)
-        for (int s = 0; s < pairs + (inner > 0); s++)
+        for (int s = 0; s < parts + (inner > 0); s++)
         {
-            const bool within = s == pairs;
-            const int value = 1 + d + s;
+            const bool within = s == parts;
+            const int value = 1 + last + s;
             double* const v = direction(0);
             const double* const root = p.root.get();
             p.lines([&](long r) { for (int q = 0; q < n; q++) v[r * n + q] = root[r * n + q] * p.line(value, r)[q]; });
@@ -525,11 +614,11 @@ void Gas::cut(double time)
             p.lines([&](long r) { for (long q = r * n; q < (r + 1) * n; q++) v[q] -= mean * root[q]; });
             const double norm = std::sqrt(product(v, v));
             if (!pass) { whole = std::max(whole, norm); continue; }
-            if (norm <= 1e-14 * std::sqrt(static_cast<double>(N)) * law.heat || norm <= 1e-3 * law.close * whole) continue;
+            if (norm <= 1e-14 * std::sqrt(static_cast<double>(N)) * std::pow(law.heat, 0.5 * ladder.order) || norm <= 1e-3 * law.close * whole) continue;
             const auto f = [&](double a)
             {
                 a = std::max(a, 0.0);
-                return std::exp(-time * (within ? a / (1 / law.tau + std::sqrt(2 * a)) : 2 * a / (1 / law.tau + std::sqrt(3 * a))));
+                return std::exp(-time * (within ? a / (1 / law.tau + std::sqrt(2 * a)) : ladder.order * a / (1 / law.tau + std::sqrt((ladder.order + 1) * a))));
             };
             p.lines([&](long r) { for (long q = r * n; q < (r + 1) * n; q++) v[q] /= norm; });
             std::vector<double> diagonal, beside, weight;
@@ -570,13 +659,83 @@ void Gas::cut(double time)
         }
 }
 
+/* The widest motions get faster in proportion, so that the energy grows by the power and the momentum by nothing. */
+void Gas::drive(double time)
+{
+    Parts& p = *own;
+    if (!(law.power > 0)) return;
+    const int d = p.d, n = p.n, most = static_cast<int>(law.reach);
+    p.read(*this, p.y.get());
+    std::vector<std::array<int, 3>> waves;      // one of k and -k
+    for (int a = -most; a <= most; a++)
+        for (int b = -most; b <= most; b++)
+            for (int c = d == 3 ? -most : 0; c <= (d == 3 ? most : 0); c++)
+                if (a * a + b * b + c * c <= law.reach * law.reach && (a > 0 || (a == 0 && (b > 0 || (b == 0 && c > 0))))) waves.push_back({a, b, c});
+    std::vector<double> cosine(n), sine(n);
+    for (int q = 0; q < n; q++) cosine[q] = std::cos(q * p.cell), sine[q] = std::sin(q * p.cell);
+    const std::size_t each = waves.size() * 2 * d;
+    std::vector<double> sums(each * p.crew.size, 0.0), push(p.size * d);
+    const auto turn = [&](const std::array<int, 3>& k, long r, int q)
+    {
+        const long at = d == 2 ? k[0] * r + k[1] * q : k[0] * (r / n) + k[1] * (r % n) + static_cast<long>(k[2]) * q;
+        return static_cast<int>((at % n + n) % n);
+    };
+    p.lines([&](long r, int thread)
+    {
+        double* const sum = sums.data() + each * thread;
+        for (std::size_t w = 0; w < waves.size(); w++)
+            for (int q = 0; q < n; q++)
+            {
+                const int t = turn(waves[w], r, q);
+                for (int i = 0; i < d; i++) sum[(w * d + i) * 2] += p.line(1 + i, r)[q] * cosine[t], sum[(w * d + i) * 2 + 1] += p.line(1 + i, r)[q] * sine[t];
+            }
+    });
+    for (int thread = 1; thread < p.crew.size; thread++)
+        for (std::size_t s = 0; s < each; s++) sums[s] += sums[each * thread + s];
+    std::vector<std::array<double, 4>> parts(p.crew.size, {0, 0, 0, 0});        // the mass that moves with it, and the mass
+    p.lines([&](long r, int thread)
+    {
+        for (int q = 0; q < n; q++)
+        {
+            for (std::size_t w = 0; w < waves.size(); w++)
+            {
+                const int t = turn(waves[w], r, q);
+                for (int i = 0; i < d; i++) push[i * p.size + r * n + q] += 2.0 / p.size * (sums[(w * d + i) * 2] * cosine[t] + sums[(w * d + i) * 2 + 1] * sine[t]);
+            }
+            for (int i = 0; i < d; i++) parts[thread][i] += p.line(0, r)[q] * push[i * p.size + r * n + q];
+            parts[thread][3] += p.line(0, r)[q];
+        }
+    });
+    std::array<double, 4> all = {0, 0, 0, 0};
+    for (const auto& one : parts)
+        for (int i = 0; i < 4; i++) all[i] += one[i];
+    double along = 0, square = 0;
+    for (long r = 0; r < p.rows; r++)
+        for (int q = 0; q < n; q++)
+            for (int i = 0; i < d; i++)
+            {
+                double& one = push[i * p.size + r * n + q];
+                one -= all[i] / all[3];
+                along += p.line(0, r)[q] * p.line(1 + i, r)[q] * one / p.size, square += p.line(0, r)[q] * one * one / p.size;
+            }
+    if (!(square > 0)) return;
+    const double by = (std::sqrt(along * along + 2 * square * law.power * time) - along) / square;      // along by + square by^2 / 2 = power time
+    p.places(*this, [&](double* is, int, long q) { for (int i = 0; i < d; i++) is[1 + i] += by * push[i * p.size + q]; });
+}
+
 void Gas::step(double dt, int count)
 {
     Parts& p = *own;
     cut(0.5 * dt);
     for (int i = 0; i < count; i++)
     {
+        drive(dt);
         relax(0.5 * dt), held(0.5 * dt);
+        // what a wall or a wind has just set off may be faster than when the step was chosen
+        const int parts = std::clamp(static_cast<int>(std::ceil(dt / (1.25 * carried_step()) - 1e-9)), 1, 1000);
+        const double part = dt / parts;
+        for (int one = 0; one < parts; one++)
+        {
         std::copy(p.y.get(), p.y.get() + p.y.size, p.first.get());
         const double keeps[3] = {0, 0.75, 1.0 / 3};             // the third order way that lets nothing swing (Shu and Osher)
         for (const double kept : keeps)
@@ -586,8 +745,9 @@ void Gas::step(double dt, int count)
             {
                 double *const y = p.y.get() + r * p.n, *const a = p.first.get() + r * p.n, *const f = p.rate.get() + r * p.n;
 #pragma GCC ivdep
-                for (int q = 0; q < p.n; q++) y[q] = kept * a[q] + (1 - kept) * (y[q] + dt * f[q]);
+                for (int q = 0; q < p.n; q++) y[q] = kept * a[q] + (1 - kept) * (y[q] + part * f[q]);
             }, p.rows * values);
+        }
         }
         held(0.5 * dt), relax(0.5 * dt);
         cut(i + 1 < count ? dt : 0.5 * dt);
@@ -595,6 +755,13 @@ void Gas::step(double dt, int count)
 }
 
 double Gas::longest_step()
+{
+    const double dt = carried_step();
+    return law.newton ? dt : std::min(dt, law.tau);
+}
+
+/* The longest time over which nothing goes farther than to the next place. */
+double Gas::carried_step()
 {
     Parts& p = *own;
     const int d = p.d;
@@ -606,7 +773,7 @@ double Gas::longest_step()
         for (int q = 0; q < p.n; q++)
         {
             double sum = 0;
-            for (int i = 0; i < d; i++) sum += std::abs(p.line(1 + i, r)[q]) + std::sqrt(law.newton ? sound * p.line(1 + d, r)[q] : 3 * p.line(1 + d + i, r)[q]);
+            for (int i = 0; i < d; i++) sum += std::abs(p.line(1 + i, r)[q]) + (law.newton ? std::sqrt(sound * p.line(1 + d, r)[q]) : farthest() * std::sqrt(p.line(1 + d + i, r)[q]));
             most[thread] = sum > most[thread] || std::isnan(sum) ? sum : most[thread];
             if (law.newton) hot[thread] = std::max(hot[thread], p.line(1 + d, r)[q]);
         }
@@ -615,7 +782,7 @@ double Gas::longest_step()
     for (const double one : most) fast = one > fast || std::isnan(one) ? one : fast;
     for (const double one : hot) heat = std::max(heat, one);
     const double dt = 0.6 * p.cell / fast;
-    return law.newton ? std::min(dt, 0.25 * p.cell * p.cell / (d * law.tau * heat)) : std::min(dt, law.tau);
+    return law.newton ? std::min(dt, 0.25 * p.cell * p.cell / (d * law.tau * heat)) : dt;
 }
 
 GasMeasure Gas::measure()
@@ -652,6 +819,13 @@ GasMeasure Gas::measure()
             m.least_heat = std::min(m.least_heat, heat / d), m.most_heat = std::max(m.most_heat, heat / d);
             m.most_speed = std::max(m.most_speed, std::sqrt(square)), m.most_strain = std::max(m.most_strain, std::sqrt(strain));
             m.broken += (law.newton ? !(within > 0) : !(least > 0)) * part;
+            if (ladder.order > 2)
+            {
+                double is[MOST_VALUES], part[2];
+                for (int f = d; f < ladder.fields; f++) is[1 + f] = p.line(1 + f, r)[q];
+                held_part(ladder, is, part);
+                m.held_back += (part[0] < 1 + 1e-9 || (ladder.order > 3 && part[1] < 1 + 1e-9)) / static_cast<double>(p.size);
+            }
             m.least_density = std::min(m.least_density, density), m.most_density = std::max(m.most_density, density);
             m.mach = std::max(m.mach, std::sqrt(square / (sound * even)));
         }

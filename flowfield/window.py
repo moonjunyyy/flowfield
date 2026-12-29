@@ -173,7 +173,12 @@ class Program(Window):
         _show, _fields = self.settings.show, _fluid.fields()
         _p = model.plane(_fluid, _show, _fields, FINER)
         _most = np.quantile(np.abs(_p[np.isfinite(_p)]), 0.995) if np.isfinite(_p).any() else 0.0
-        self._scale[_show] = max(_most, 0.98 * self._scale.get(_show, 0.0), 1e-6)       # not another one at each picture
+        if _show == "density" and not _fluid.settings.gas:
+            self.legend(say("The density is kept at 1 (not compressible)", "밀도를 1로 고정해 두었습니다 (압축성 꺼짐)"), "", "", "")
+            self._scale[_show] = 1.0
+        else:
+            self._explain()
+            self._scale[_show] = max(_most, 0.98 * self._scale.get(_show, 0.0), 1e-6)       # not another one at each picture
         self.magnitude(model.SHOWN[_show][5])
         self.scale(self._scale[_show])
         self.field(_p)

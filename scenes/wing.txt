@@ -1,5 +1,5 @@
 # 그림(SVG)으로 준 날개. turn 은 도(반시계)
 wind 1 0
 wall picture "wing.svg" at 35% 50% size 2 turn -12
-heat 0.2
-tau 0.03
+heat 2
+tau 0.003

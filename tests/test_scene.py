@@ -173,13 +173,13 @@ def test_a_drawing(tmp_path):
 
 
 def test_the_wind_goes_round_a_ball():
-    _s, _scene = model.scene_of(model.ProgramSettings(scene="wind 1 0\nwall circle at 40% 50% size 1.2\nheat 0.2\ntau 0.05\n", grid=48))
+    _s, _scene = model.scene_of(model.ProgramSettings(scene="wind 1 0\nwall circle at 40% 50% size 1.2\nheat 4\ntau 0.0025\n", grid=48))
     _f = Fluid(_s, scene=_scene, threads=2)
     _f.advance(2.0)
     _u = _f.fields()[0]
     _x = int(0.4 * 48)
     assert np.hypot(*_u)[_x, 24] < 0.03                             # it stands
-    assert _u[0][_x].max() > 1.15                                   # faster beside it
+    assert _u[0][_x].max() > 1.1                                   # faster beside it
     assert _u[0][int(0.62 * 48), 24] < 0.5                          # slow behind it
     assert abs(_u[0][1:4].mean() - 1) < 0.05                        # and blown in as it was given
 

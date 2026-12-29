@@ -9,7 +9,7 @@ from flowfield.gradients import summary, trade
 for seed in map(int, sys.argv[3:]):
     for tau in (0, 0.02, 0.05, 0.1, 0.25, 0.5, 1.0):
         t = tau or 0.02
-        f = Fluid(Settings(dimensions=3, grid=int(sys.argv[2]), start="random", power=0.1, bath=True, heat=0.024 / t, tau=t, seed=seed,
+        f = Fluid(Settings(gas=False, dimensions=3, grid=int(sys.argv[2]), start="random", power=0.1, bath=True, heat=0.024 / t, tau=t, seed=seed,
                            equation="field" if tau else "newton"), threads=8)
         rows = []
         for i in range(1, 49):

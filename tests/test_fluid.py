@@ -71,7 +71,7 @@ def some_heat(d, n, seed):
 def test_the_right_side(dimensions, grid, bath, cut):
     if cut and dimensions == 3 and grid > 16:
         pytest.skip("the matrix of A would be too large")
-    _s = Settings(dimensions=dimensions, grid=grid, start="random", tau=0.07, heat=1.3, bath=bath, cut=cut, close=1e-9)
+    _s = Settings(gas=False, dimensions=dimensions, grid=grid, start="random", tau=0.07, heat=1.3, bath=bath, cut=cut, close=1e-9)
     _f = Fluid(_s, theta=some_heat(dimensions, grid, 3), threads=3)
     _u, _, _t = _f.fields()
     _du, _dt = _f.change()
@@ -82,7 +82,7 @@ def test_the_right_side(dimensions, grid, bath, cut):
 
 @pytest.mark.parametrize("dimensions,grid", [(2, 40), (3, 16)])
 def test_energy_is_kept_and_information_made(dimensions, grid):
-    _s = Settings(dimensions=dimensions, grid=grid, start="random", tau=0.2, heat=1.0)
+    _s = Settings(gas=False, dimensions=dimensions, grid=grid, start="random", tau=0.2, heat=1.0)
     _f = Fluid(_s, threads=4)
     _u = _f.fields()[0].mean(tuple(range(-dimensions, 0)))
     _all = [_f.measure()]
@@ -98,7 +98,7 @@ def test_energy_is_kept_and_information_made(dimensions, grid):
 
 def test_the_heat_stays_a_variance():
     """Theta nearly flat at some places: D mixes with weights above 0, so the least of all directions does not fall."""
-    _s = Settings(dimensions=2, grid=32, tau=1.0, close=1e-9)
+    _s = Settings(gas=False, dimensions=2, grid=32, tau=1.0, close=1e-9)
     _x = np.arange(32) * 2 * np.pi / 32
     _t = np.zeros((2, 2, 32, 32))
     _t[0, 0], _t[1, 1] = 1.02 + np.cos(_x)[:, None], 1.02 + np.cos(2 * _x)[None]
@@ -109,7 +109,7 @@ def test_the_heat_stays_a_variance():
 
 
 def test_what_is_given_is_what_is_gained():
-    _f = Fluid(Settings(dimensions=2, grid=32, start="random", power=0.7), threads=2)
+    _f = Fluid(Settings(gas=False, dimensions=2, grid=32, start="random", power=0.7), threads=2)
     _a = _f.measure()
     _f.advance(0.5, dt=0.0025)
     _b = _f.measure()
@@ -119,7 +119,7 @@ def test_what_is_given_is_what_is_gained():
 @pytest.mark.parametrize("cut,least", [(False, (11, 13)), (True, (3.4, 3.7))])
 def test_the_order_in_time(cut, least):
     """The fourth; the second with D, which is taken apart from the rest."""
-    _s = Settings(dimensions=2, grid=32, start="random", tau=0.1, close=1e-9, cut=cut)
+    _s = Settings(gas=False, dimensions=2, grid=32, start="random", tau=0.1, close=1e-9, cut=cut)
     _all = []
     for _steps in (8, 16, 32, 64):
         _f = Fluid(_s, threads=2)
@@ -133,7 +133,7 @@ def test_the_order_in_time(cut, least):
 @pytest.mark.parametrize("k", [1, 3, 7])
 def test_a_small_wave(k, cut):
     """u_1 = a(t) cos(k x_0): a'= - k s, s' = k heat a - s / tau - D s, by hand."""
-    _s = Settings(dimensions=2, grid=24, tau=0.3, heat=1.0, cut=cut, bath=True)
+    _s = Settings(gas=False, dimensions=2, grid=24, tau=0.3, heat=1.0, cut=cut, bath=True)
     _x = np.arange(24) * 2 * np.pi / 24
     _size = 1e-6
     _u = np.zeros((2, 24, 24))
@@ -152,13 +152,13 @@ def test_a_small_wave(k, cut):
 
 def test_navier_and_stokes():
     """The vortices of Taylor and Green in two dimensions: exp(-2 nu t); and what the heat tensor gives as tau goes to 0."""
-    _f = Fluid(Settings(dimensions=2, grid=32, start="taylor-green", equation="newton", tau=0.02, heat=2.0), threads=2)
+    _f = Fluid(Settings(gas=False, dimensions=2, grid=32, start="taylor-green", equation="newton", tau=0.02, heat=2.0), threads=2)
     _u = _f.fields()[0]
     _f.advance(1.0)
     assert np.abs(_f.fields()[0] - _u * np.exp(-2 * 0.04)).max() < 1e-9
     _apart = []
     for _tau in (0.02, 0.01, 0.005):
-        _s = Settings(dimensions=2, grid=32, start="random", tau=_tau, heat=0.04 / _tau, bath=True)
+        _s = Settings(gas=False, dimensions=2, grid=32, start="random", tau=_tau, heat=0.04 / _tau, bath=True)
         _two = [Fluid(dataclasses.replace(_s, equation=_e), threads=4) for _e in ("field", "newton")]
         for _g in _two:
             _g.advance(0.5)
@@ -184,7 +184,7 @@ def beyond(d, n, order, seed):
 def test_the_ladder(dimensions, grid, order, bath):
     """The equations of the cumulants, written out for each order and looked at through what they do to u and Theta in a short time."""
     _d, _tau, _h = dimensions, 0.3, 1.2
-    _s = Settings(dimensions=_d, grid=grid, start="random", tau=_tau, heat=_h, order=order, bath=bath, cut=False)
+    _s = Settings(gas=False, dimensions=_d, grid=grid, start="random", tau=_tau, heat=_h, order=order, bath=bath, cut=False)
     _u, _t = Fluid(_s, threads=2).fields()[0], some_heat(_d, grid, 5)
 
     def _rates(u, t, q, r):
@@ -243,7 +243,7 @@ def test_each_order_comes_nearer_to_the_whole():
     for _order in (2, 3, 4):
         _v = np.zeros((2, 24, 24))
         _v[1] = 1e-5 * np.cos(_k * _x)[:, None]
-        _f, _worst = Fluid(Settings(dimensions=2, grid=24, tau=_tau, heat=1.0, order=_order, bath=True, close=1e-6), u=_v, threads=1), 0
+        _f, _worst = Fluid(Settings(gas=False, dimensions=2, grid=24, tau=_tau, heat=1.0, order=_order, bath=True, close=1e-6), u=_v, threads=1), 0
         for _i in range(100, _n + 1, 100):
             _f.advance(_t[_i], dt=0.005)
             _worst = max(_worst, abs((_f.fields()[0][1] * np.cos(_k * _x)[:, None]).mean() * 2e5 - _u[_i]))
@@ -255,7 +255,7 @@ def test_each_order_comes_nearer_to_the_whole():
 def test_energy_with_a_wall(order):
     """What a wall at rest that keeps its heat takes from the motion is heat."""
     from flowfield.scene import Scene
-    _s = Settings(dimensions=2, grid=32, start="random", tau=0.2, heat=0.5, order=order)
+    _s = Settings(gas=False, dimensions=2, grid=32, start="random", tau=0.2, heat=0.5, order=order)
     _f = Fluid(_s, scene=Scene("start random\nwall circle at 50% 50% size 1.5"), threads=2)
     _a = _f.measure()
     _f.advance(0.5, dt=0.0025)
@@ -265,7 +265,7 @@ def test_energy_with_a_wall(order):
 
 
 def test_going_on_with_other_settings():
-    _s = Settings(dimensions=2, grid=24, start="random", tau=0.2, heat=0.5, order=4)
+    _s = Settings(gas=False, dimensions=2, grid=24, start="random", tau=0.2, heat=0.5, order=4)
     _f = Fluid(_s, threads=1)
     _f.advance(0.2)
     _u, _, _t = _f.fields()

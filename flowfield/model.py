@@ -14,17 +14,18 @@ SHOWN = {                                       # name; what the colours mean: a
     "spin": (say("spin", "회전"), say("Which way it turns", "도는 방향"), say("clockwise", "시계 방향"), say("none", "안 돎"), say("the other way", "반시계 방향"), False),
     "speed": (say("speed", "빠르기"), say("How fast it goes", "빠르기"), say("still", "멈춤"), "", say("fast", "빠름"), True),
     "warmth": (say("heat", "열"), say("Heat, against the beginning", "처음보다 뜨거운가"), say("colder", "식음"), say("the same", "그대로"), say("hotter", "데워짐"), False),
-    "density": (say("density", "밀도"), say("Density, against the beginning (of a gas)", "처음보다 빽빽한가 (압축될 때)"), say("thin", "옅음"), say("the same", "그대로"), say("dense", "짙음"), False),
+    "pressure": (say("pressure", "압력"), say("Pressure, against its mean", "평균보다 센 압력인가"), say("low", "낮음"), say("mean", "평균"), say("high", "높음"), False),
+    "density": (say("density", "밀도"), say("Density, against the beginning", "처음보다 빽빽한가"), say("thin", "옅음"), say("the same", "그대로"), say("dense", "짙음"), False),
     "lopsided": (say("shape", "찌그러짐"), say("How far the heat is from round", "열이 찌그러진 정도"), say("round", "둥긂"), "", say("stretched", "길쭉함"), True),
     "trade": (say("trade", "주고받기"), say("Motion and heat trade", "운동과 열의 주고받기"), say("heat to motion", "열 → 운동"), say("none", "없음"), say("motion to heat", "운동 → 열"), False)}
 EXAMPLES = {
-    "ball": (say("ball", "공"), "wind 1 0\nwall circle at 25% 51% size 0.8\nheat 0.2\ntau 0.04\n"),
-    "pipe": (say("neck", "좁은 목"), "wind 0.5 0\nwall where abs(y - pi) > 1.7 - 1.0 * exp(-(x - 2.5)^2 / 0.3)\nheat 0.2\ntau 0.04\n"),
-    "paddle": (say("paddle", "날개"), "start still\nwall box at 50% 50% size 3 0.35 turning 1\nheat 0.2\ntau 0.04\n"),
-    "heater": (say("heater", "데우기"), "wind 0.6 0\nheat 0.8 circle at 25% 50% size 0.7\nheat 0.2\ntau 0.04\n"),
-    "layers": (say("layers", "스치기"), "start layers\nheat 0.2\ntau 0.04\n"),
-    "random": (say("random", "마구"), "start random\nheat 0.2\ntau 0.04\n"),
-    "vortices": (say("swirls", "소용돌이"), "u = sin(x) * cos(y) + 0.1 * sin(2*y)\nv = -cos(x) * sin(y)\nheat 0.2\ntau 0.04\n"),
+    "ball": (say("ball", "공"), "wind 1 0\nwall circle at 25% 51% size 0.8\nheat 2\ntau 0.004\n"),
+    "pipe": (say("neck", "좁은 목"), "wind 0.5 0\nwall where abs(y - pi) > 1.7 - 1.0 * exp(-(x - 2.5)^2 / 0.3)\nheat 2\ntau 0.004\n"),
+    "paddle": (say("paddle", "날개"), "start still\nwall box at 50% 50% size 3 0.35 turning 1\nheat 2\ntau 0.004\n"),
+    "heater": (say("heater", "데우기"), "wind 0.6 0\nheat 6 circle at 25% 50% size 0.7\nheat 2\ntau 0.004\n"),
+    "layers": (say("layers", "스치기"), "start layers\nheat 2\ntau 0.004\n"),
+    "random": (say("random", "마구"), "start random\nheat 2\ntau 0.004\n"),
+    "vortices": (say("swirls", "소용돌이"), "u = sin(x) * cos(y) + 0.1 * sin(2*y)\nv = -cos(x) * sin(y)\nheat 2\ntau 0.004\n"),
     "own": (say("mine", "내 것"), "")}
 TOOLS = {"line": say("line", "선"), "circle": say("ball", "공"), "box": say("box", "상자"), "flow": say("push", "밀기"), "heat": say("heat", "데우기"), "erase": say("erase", "지우기")}
 SCENE_HELP = "What stands in the box and how it begins: a file, or the text itself (see the readme)"
@@ -42,7 +43,7 @@ class ProgramSettings:
     example: str = param("own", choices=tuple(EXAMPLES), names=[_e[0] for _e in EXAMPLES.values()], tiles=True, glyph=glyphs.example, label=say("Begin with", "시작"),
                          help="A scene to begin with")
     show: str = param("spin", choices=tuple(SHOWN), names=[_s[0] for _s in SHOWN.values()], tiles=True, glyph=glyphs.show, label=say("Look at", "보기"),
-                      help="spin: vorticity; speed; warmth: heat; density: of a gas; lopsided: Theta out of round; trade: motion to heat")
+                      help="spin: vorticity; speed; warmth: heat; pressure; density; lopsided: Theta out of round; trade: motion to heat")
     tau: float = _again("tau", log=True, glyph=glyphs.tau, label=say("Memory  τ", "기억  τ"))
     heat: float = _again("heat", log=True, glyph=glyphs.heat, label=say("Heat", "열"))
     pause: bool = param(False, button=True, label=say("Pause", "멈춤 / 계속"))
@@ -54,7 +55,7 @@ class ProgramSettings:
     dimensions: int = _again("dimensions", more=True, label=say("Dimensions", "차원"))
     grid: int = _again("grid", more=True, label=say("Grid", "격자"))
     equation: str = _again("equation", more=True, names=[say("field: velocity and heat tensor", "장: 유속과 열텐서"), "Navier–Stokes"], label=say("Equation", "방정식"))
-    gas: bool = _again("gas", more=True, label=say("The density moves", "밀도도 움직임 (압축성)"))
+    gas: bool = _again("gas", more=True, label=say("Compressible", "압축성"))
     inner: int = _again("inner", more=True, label=say("Heat within a molecule", "분자 안의 열 방향"))
     order: int = _again("order", more=True, label=say("Cut after order", "절단 차수"))
     bath: bool = _again("bath", more=True, label=say("Heat held from outside", "열을 밖에서 붙들기"))
@@ -93,6 +94,9 @@ def plane(fluid, show, fields=None, finer=1):
     _u, _L, _t = _u[_at], _L[_at], None if _t is None else _t[_at]
     if show == "speed":
         _p = np.sqrt((_u**2).sum(0))
+    elif show == "pressure":
+        _p = fluid.pressure()
+        _p = (_p - (_p.mean() if fluid.solid is None else _p[fluid.solid < 0.5].mean()))[_at]
     elif show == "density":
         _p = fluid.density()[_at] - 1
     elif show == "spin":

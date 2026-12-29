@@ -362,8 +362,83 @@ void any_faces(int dimensions, int n, bool round, bool inner, double freedom, co
     else (round ? faces<3, true, false> : inner ? faces<3, false, true> : faces<3, false, false>)(n, freedom, at_, flux, count);
 }
 
+void stairs(const Ladder& ladder, const Moments& moments, int n, bool inner, double far, const double* const* const* at_, double* const* flux, int count)
+{
+    constexpr int SOME = 64, MOST = 36;
+    const int D = ladder.dimensions, F = ladder.fields, ALL = 1 + F + inner, PAIRS = D * (D + 1) / 2;
+    alignas(64) double w[2][MOST][SOME], m[2][MOST][SOME], over[2][MOST][SOME], low[SOME], high[SOME];
+    for (int from = 0; from < count; from += SOME)
+    {
+        const int some = count - from < SOME ? count - from : SOME;
+        for (int s = 0; s < 2; s++)
+        {
+            for (int v = 0; v < ALL; v++)
+            {
+                const double *const a = at_[s ? 3 : 0][v] + from, *const b = at_[s ? 2 : 1][v] + from, *const c = at_[s ? 1 : 2][v] + from;
+#pragma omp simd
+                for (int q = 0; q < some; q++) w[s][v][q] = beside(a[q], b[q], c[q]);
+            }
+            double (*const t)[SOME] = w[s] + 1 + D;
+            const double* own[6];
+            for (int v = 0; v < PAIRS; v++) own[v] = at_[1 + s][1 + D + v] + from;
+#pragma omp simd
+            for (int q = 0; q < some; q++)
+            {
+                double least = t[0][q] * t[1][q] - t[D][q] * t[D][q];
+                if (D == 3)
+                {
+                    const double whole = t[0][q] * (t[1][q] * t[2][q] - t[5][q] * t[5][q]) - t[3][q] * (t[3][q] * t[2][q] - t[5][q] * t[4][q]) + t[4][q] * (t[3][q] * t[5][q] - t[1][q] * t[4][q]);
+                    least = least < whole ? least : whole;
+                }
+                for (int v = 0; v < PAIRS; v++) t[v][q] = least > 0 ? t[v][q] : own[v][q];
+            }
+            for (int f = 0; f < F; f++) std::memcpy(m[s][f], w[s][1 + f], some * sizeof(double)), std::memset(over[s][f], 0, some * sizeof(double));
+            const auto add = [&](const std::vector<Moments::Term>& terms, double (*to)[SOME])
+            {
+                for (const Moments::Term& term : terms)
+                {
+                    double* const out = to[term.to];
+                    const double* const k = w[s][1 + term.cumulant];
+                    const double share = term.share;
+                    if (term.moment < 0)
+#pragma omp simd
+                        for (int q = 0; q < some; q++) out[q] += share * k[q];
+                    else
+                    {
+                        const double* const with = m[s][term.moment];
+#pragma omp simd
+                        for (int q = 0; q < some; q++) out[q] += share * k[q] * with[q];
+                    }
+                }
+            };
+            add(moments.up, m[s]);
+            add(moments.over[n], over[s]);
+        }
+#pragma omp simd
+        for (int q = 0; q < some; q++)
+        {
+            const double u = w[0][1 + n][q], v = w[1][1 + n][q], c = far * std::sqrt(w[0][1 + D + n][q]), e = far * std::sqrt(w[1][1 + D + n][q]);
+            const double a = u - c < v - e ? u - c : v - e, b = u + c > v + e ? u + c : v + e;
+            low[q] = a < 0 ? a : 0.0, high[q] = b > 0 ? b : 0.0;
+        }
+        for (int v = 0; v < ALL; v++)
+        {
+            double* const out = flux[v] + from;
+            const bool field = v > 0 && v <= F;
+#pragma omp simd
+            for (int q = 0; q < some; q++)
+            {
+                const double one = field ? m[0][v > 0 ? v - 1 : 0][q] : v ? w[0][v][q] : 1.0, two = field ? m[1][v > 0 ? v - 1 : 0][q] : v ? w[1][v][q] : 1.0;
+                const double first = field ? over[0][v > 0 ? v - 1 : 0][q] : one * w[0][1 + n][q], second = field ? over[1][v > 0 ? v - 1 : 0][q] : two * w[1][1 + n][q];
+                const double r = w[0][0][q], p = w[1][0][q];
+                out[q] = (high[q] * r * first - low[q] * p * second + high[q] * low[q] * (p * two - r * one)) / (high[q] - low[q]);
+            }
+        }
+    }
+}
+
 } // namespace
 
-Kernels VARIANT() { return {transform, any_products, climb, any_hold, any_flux, any_faces}; }
+Kernels VARIANT() { return {transform, any_products, climb, any_hold, any_flux, any_faces, stairs}; }
 
 } // namespace flowfield

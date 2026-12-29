@@ -3,5 +3,5 @@ dimensions 3
 grid 64
 wind 1 0
 wall drawing "car.svg" at 40% 50% 50% size 2.2
-heat 0.2
-tau 0.05
+heat 2
+tau 0.005

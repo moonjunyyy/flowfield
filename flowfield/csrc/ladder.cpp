@@ -84,4 +84,28 @@ Ladder::Ladder(int dimensions, int order) : dimensions(dimensions), order(order)
     for (const auto& [key, share] : sum) terms.push_back({key[0], key[1], key[2], share});
 }
 
+Moments::Moments(const Ladder& ladder)
+{
+    // the terms of m_(n R); what is the cumulant of all of n R itself goes to `lead`, false where it is beyond the last
+    const auto terms = [&](int to, int n, const std::vector<int>& R, std::vector<Term>& out, bool leads)
+    {
+        std::map<std::pair<int, int>, double> sum;
+        const int m = static_cast<int>(R.size());
+        for (int in = 0; in < 1 << m; in++)
+        {
+            std::vector<int> k = {n}, rest;
+            for (int i = 0; i < m; i++) (in >> i & 1 ? k : rest).push_back(R[i]);
+            if (static_cast<int>(k.size()) > ladder.order || (rest.empty() && leads)) continue;
+            sum[{ladder.field(k), rest.empty() ? -1 : ladder.field(rest)}] += 1;
+        }
+        for (const auto& [key, share] : sum) out.push_back({to, key.first, key.second, share});
+    };
+    for (int f = 0; f < ladder.fields; f++)
+    {
+        const std::vector<int>& I = ladder.directions[f];
+        terms(f, I[0], {I.begin() + 1, I.end()}, up, true);
+        for (int n = 0; n < ladder.dimensions; n++) terms(f, n, I, over[n], false);
+    }
+}
+
 } // namespace flowfield

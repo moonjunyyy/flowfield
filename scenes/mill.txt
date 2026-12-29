@@ -1,6 +1,6 @@
 # 도는 날개 둘, 한쪽은 데운다. moving 과 turning 은 단위 시간마다
 wall box at 30% 50% size 1.8 0.3 turning 1.5
 wall box at 70% 50% size 1.8 0.3 turning -1.5 turn 90
-heat 0.8 circle at 50% 80% size 0.8
-heat 0.2
-tau 0.04
+heat 6 circle at 50% 80% size 0.8
+heat 2
+tau 0.004

@@ -32,5 +32,20 @@ struct Ladder
     int field(std::vector<int> which) const;                            // of these directions, in any order
 };
 
+/*
+The moments m_I = the mean of the product of the velocities along I, from the cumulants: for any direction n,
+
+    m_(n R) = sum over the parts B of R of k_(n B) m_(R less B),        m of nothing = 1 .
+
+They are what a gas carries (gas.h): the flux of m_I along n is m_(I n), where the cumulant beyond the last kept is not there.
+*/
+struct Moments
+{
+    struct Term { int to, cumulant, moment; double share; };            // to += share k m; moment -1: 1
+    std::vector<Term> up;                                               // m_f = k_f + these, in this order; so k_f = m_f - these
+    std::vector<Term> over[3];                                          // of m_(f n)
+    explicit Moments(const Ladder& ladder);
+};
+
 } // namespace flowfield
 #endif // FLOWFIELD_LADDER_H

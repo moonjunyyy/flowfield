@@ -42,6 +42,9 @@ struct Kernels
     // what a gas (gas.h) carries over `count` faces across the direction `n`: at[0 .. 3][value] are the places two and one before the
     // face and one and two behind it. `round`: only one heat, of `freedom` directions; else Theta, and with `inner` the heat within
     void (*faces)(int dimensions, int n, bool round, bool inner, double freedom, const double* const* const* at, double* const* flux, int count);
+    // the same of a gas that is followed beyond Theta: the values are rho, the cumulants, the inner heat. far: the farthest speed that
+    // carries, in roots of the heat along n
+    void (*stairs)(const Ladder& ladder, const Moments& moments, int n, bool inner, double far, const double* const* const* at, double* const* flux, int count);
 };
 
 const Kernels& kernels();                       // the best this processor can do

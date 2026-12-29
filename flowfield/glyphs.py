@@ -54,6 +54,8 @@ def show(choice):
         return _swirl(0.28, 0.5, 0.2, RED) + _swirl(0.73, 0.5, 0.2, BLUE, -1)
     if choice == "warmth":
         return [(_ring(0.35, 0.5, 0.27), 1, True, (0.95, 0.72, 0.62)), (_ring(0.35, 0.5, 0.15), 1, True, RED), (_ring(0.8, 0.5, 0.13), 1, True, BLUE)]
+    if choice == "pressure":
+        return [_s for _a in np.arange(4) * np.pi / 2 for _s in _arrow(0.5 + 0.46 * np.cos(_a), 0.5 + 0.46 * np.sin(_a), 0.5 + 0.2 * np.cos(_a), 0.5 + 0.2 * np.sin(_a), RED)] + [(_ring(0.5, 0.5, 0.13), 1, True, GREY)]
     if choice == "density":
         return [(_ring(_x, _y, 0.045), 1, True, None) for _x, _y in ((0.1, 0.25), (0.1, 0.75), (0.3, 0.5), (0.52, 0.2), (0.52, 0.5), (0.52, 0.8), (0.66, 0.35), (0.66, 0.65), (0.8, 0.2), (0.8, 0.5), (0.8, 0.8), (0.92, 0.35), (0.92, 0.65))]
     if choice == "lopsided":

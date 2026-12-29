@@ -33,7 +33,7 @@ def test_every_picture(dimensions, equation, show):
 
 
 def test_a_viscosity_only_gives():
-    _f = Fluid(Settings(dimensions=3, grid=16, start="random"), threads=1)
+    _f = Fluid(Settings(dimensions=3, grid=16, start="random", gas=False), threads=1)
     _L = _f.fields()[1]
     _t = np.eye(3)[..., None, None, None] - 0.1 * (_L + _L.swapaxes(0, 1))
     _trade = trade(_L, _t)

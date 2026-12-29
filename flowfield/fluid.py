@@ -17,8 +17,8 @@ class Settings:
     dimensions: int = param(2, choices=(2, 3), help="Of the box and of the velocities")
     grid: int = param(128, choices=(16, 24, 32, 40, 48, 64, 72, 80, 96, 120, 128, 160, 192, 256, 384, 512), help="Places along a side of the box, 2 pi long")
     equation: str = param("field", choices=("field", "newton"), help="field: velocity and heat tensor; newton: Navier-Stokes of the viscosity heat * tau")
-    gas: bool = param(False, help="The density moves too: each place keeps an amount of the fluid, and that amount presses as density * Theta and carries sound")
-    inner: int = param(0, choices=(0, 1, 2, 3, 4, 5), help="Of a gas: directions of heat within a molecule; sound runs at sqrt((1 + 2 / (dimensions + inner)) heat), air has 5 in all")
+    gas: bool = param(True, help="The density moves: each place keeps an amount of the fluid, and that amount presses as density * Theta and carries sound; without it the density is kept at 1")
+    inner: int = param(0, choices=(0, 1, 2, 3, 4, 5), help="Directions of heat within a molecule; sound runs at sqrt((1 + 2 / (dimensions + inner)) heat), air has 5 in all")
     order: int = param(2, choices=(2, 3, 4), help="The last cumulant of the velocities that is followed: 2 Theta, 3 the flow of heat too, 4 one more; D stands for what is beyond")
     start: str = param("layers", choices=("layers", "random", "taylor-green", "still"), help="The velocity at the beginning; its mean square is 1")
     tau: float = param(0.05, low=0.001, high=10.0, help="Time in which the heat tensor becomes round")
@@ -58,7 +58,7 @@ class Fluid:
     def _make(self):
         _s = self.settings
         if _s.gas:
-            self._flow = native.Gas(_s.dimensions, _s.grid, _s.order, _s.tau, _s.heat, _s.power, _s.close, _s.bath, _s.cut, _s.equation == "newton", _s.inner, self._threads)
+            self._flow = native.Gas(_s.dimensions, _s.grid, _s.order, _s.tau, _s.heat, _s.power, 2.5, _s.close, _s.bath, _s.cut, _s.equation == "newton", _s.inner, self._threads)
         else:
             self._flow = native.Flow(_s.dimensions, _s.grid, _s.order, _s.tau, _s.heat, _s.power, 2.5, _s.close, _s.bath, _s.cut, _s.equation == "newton", self._threads)
         self._hold()
@@ -67,11 +67,11 @@ class Fluid:
         """Tells the flow what stands in it now."""
         _all = self.scene and self.scene.holds(self.places, self.settings.heat, self.time)
         if _all is None:
-            self.solid = None
+            self.solid = self._pull = None
             self._flow.hold(*(None,) * (4 if self.settings.gas else 3))
             return
         _rate, _velocity, _heat, self.solid, _blown = _all
-        _given = [_rate, _velocity, _heat]
+        _given, self._pull = [_rate, _velocity, _heat], (_rate, _velocity)
         if self.settings.gas:                   # a wall of a gas lets nothing through; a wind comes with the density 1
             _given = [np.where(_blown, _rate, _rate * SHUT), _velocity, _heat, np.where(_blown, 1.0, np.nan)]
         self._flow.hold(*(np.ascontiguousarray(_a, np.float64).ravel() for _a in _given))
@@ -124,7 +124,7 @@ class Fluid:
                 raise FloatingPointError(f"the fluid has no finite velocity any more at the time {self.time:.4g}")
             _count = max(1, int(np.ceil(_left / _step - 1e-9)))
             _step = _left / _count
-            _now = min(_count, 20)
+            _now = min(_count, 4 if self.settings.gas else 20)       # a gas that is set off at once gets faster within a few steps
             self._flow.step(_step, _now)
             self.time = time if _now == _count else self.time + _now * _step
         if not np.isfinite(self._flow.measure()["motion"]):
@@ -140,6 +140,19 @@ class Fluid:
         if self.settings.gas:
             return np.frombuffer(self._flow.get()[0]).reshape(self._shape)
         return np.ones(self._shape)
+
+    def pressure(self):
+        """What presses on a place from every side: density * tr Theta / d of a gas; with the density kept, that and the p that keeps it."""
+        _d, (_u, _, _t) = self.settings.dimensions, self.fields()
+        _heat = np.einsum("ii...->...", _t) / _d if _t is not None else 0.0
+        if self.settings.gas:
+            return self.density() * _heat
+        _k = np.stack(np.meshgrid(*(np.fft.fftfreq(self.settings.grid, 1 / self.settings.grid),) * (_d - 1), np.fft.rfftfreq(self.settings.grid, 1 / self.settings.grid), indexing="ij"))
+        _sum = sum(_k[_i] * _k[_j] * np.fft.rfftn(_u[_i] * _u[_j] + (0 if _t is None else _t[_i, _j])) for _i in range(_d) for _j in range(_d))
+        if self._pull is not None:              # div of the pull - r (u - v)
+            _sum = _sum - 1j * sum(_k[_i] * np.fft.rfftn(self._pull[0] * (_u[_i] - self._pull[1][_i])) for _i in range(_d))
+        _kk = (_k**2).sum(0)
+        return np.fft.irfftn(-_sum / np.where(_kk > 0, _kk, np.inf), s=self._shape, axes=range(_d)) + _heat
 
     def push(self):
         """The momentum that a gas has given since the last time to what stands in it: over the time, the force on it."""

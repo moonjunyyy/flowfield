@@ -256,7 +256,7 @@ Gas_new
 {
     Law law;
     int bath, cut, newton, inner, threads;
-    if (!PyArg_ParseTuple(args, "iiiddddpppii", &law.dimensions, &law.grid, &law.order, &law.tau, &law.heat, &law.power, &law.close, &bath, &cut, &newton,
+    if (!PyArg_ParseTuple(args, "iiidddddpppii", &law.dimensions, &law.grid, &law.order, &law.tau, &law.heat, &law.power, &law.reach, &law.close, &bath, &cut, &newton,
                           &inner, &threads)) return NULL;
     law.bath = bath, law.cut = cut, law.newton = newton;
     return guarded([&]
@@ -394,7 +394,7 @@ Gas_measure
         alone(self, [&] { m = self->gas->measure(); });
         PyObject* const all = described(m, self->gas->turns);
         if (!all) return all;
-        for (const auto& [name, value] : {std::pair{"least_density", m.least_density}, {"most_density", m.most_density}, {"mach", m.mach}})
+        for (const auto& [name, value] : {std::pair{"least_density", m.least_density}, {"most_density", m.most_density}, {"mach", m.mach}, {"held_back", m.held_back}})
         {
             PyObject* const number = PyFloat_FromDouble(value);
             const bool wrong = !number || PyDict_SetItemString(all, name, number) < 0;
@@ -421,7 +421,7 @@ PyMethodDef Gas_methods[] =
 PyType_Slot Gas_slots[] =
 {
     {Py_tp_new, (void*)Gas_new}, {Py_tp_dealloc, (void*)Gas_dealloc}, {Py_tp_methods, Gas_methods},
-    {Py_tp_doc, (void*)"Gas(dimensions, grid, order, tau, heat, power, close, bath, cut, newton, inner, threads)"}, {0, NULL}
+    {Py_tp_doc, (void*)"Gas(dimensions, grid, order, tau, heat, power, reach, close, bath, cut, newton, inner, threads)"}, {0, NULL}
 };
 
 PyType_Spec Gas_spec = {"flowfield._flow.Gas", sizeof(GasObject), 0, Py_TPFLAGS_DEFAULT, Gas_slots};
