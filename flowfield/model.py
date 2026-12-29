@@ -5,11 +5,13 @@ import numpy as np
 from m00nny_utils.simulator import program
 from m00nny_utils.simulator.program import Example, Simulator, Tool, View, of
 from m00nny_utils.util.params import param
+from m00nny_utils.util.units import prefixed, said
 from m00nny_utils.util.words import say
 
 from . import glyphs
 from .fluid import Fluid, Settings
 from .scene import SIDE, Scene
+from .units import GASES, Units
 
 VIEWS = {
     "spin": View(say("spin", "회전"), say("Which way it turns", "도는 방향"), say("clockwise", "시계 방향"), say("none", "안 돎"), say("the other way", "반시계 방향"), False, glyphs.show("spin")),
@@ -30,6 +32,15 @@ EXAMPLES = {
     "vortices": Example(say("swirls", "소용돌이"), "u = sin(x) * cos(y) + 0.1 * sin(2*y)\nv = -cos(x) * sin(y)\nheat 2\ntau 0.004\n", glyphs.example("vortices")),
     "ink": Example(say("ink", "잉크"), "wind 0.5 0\nwall where abs(y - pi) > 1.7 - 1.0 * exp(-(x - 2.5)^2 / 0.3)\ngrains 110 rod size 0.5 0.04 density 1.4\ngrains 2% ball size 0.12 density 2.2\nheat 2\ntau 0.02\n", glyphs.example("ink")),
     "own": Example(say("mine", "내 것"), "", glyphs.example("own"))}
+GROUPS = {
+    "begin": (say("Begin", "시작"), say("Take an example, then change it below.", "예를 하나 고른 뒤 아래 단계에서 바꿉니다.")),
+    "scene": (say("1  Shape", "1  형상"), say("A drag on the picture puts a body, a push or a heater there; the text has every line of it.", "그림 위를 끌면 물체, 미는 곳, 데우는 곳이 놓입니다. 글에는 모든 설정이 한 줄씩 있습니다.")),
+    "medium": (say("2  Fluid", "2  유체"), say("Which gas the box is read as: it settles how long the box is and how fast 1 is.", "상자를 어떤 기체로 읽을지. 이것이 상자의 길이와 속도 1 의 크기를 정합니다.")),
+    "applied": (say("3  What is put on", "3  거는 것"), say("How it begins, and what is given to it from outside. Wind, heaters and moving bodies are lines of the shape.", "어떻게 시작하고 밖에서 무엇을 주는지. 바람, 데우기, 움직이는 물체는 형상의 줄입니다.")),
+    "solve": (say("4  Solution", "4  풀이"), say("The equation and how finely it is solved.", "어느 방정식을 얼마나 잘게 푸는지.")),
+    "result": (say("5  Result", "5  결과"), say("What the curve under the picture is.", "그림 아래 곡선으로 무엇을 볼지."))}
+_UNIT = {"spin": ("1/s", lambda _u: 1 / _u.time), "speed": ("m/s", lambda _u: _u.velocity), "warmth": ("K", lambda _u: _u.warmth), "pressure": ("Pa", lambda _u: _u.pressure),
+         "density": ("kg/m³", lambda _u: _u.density), "trade": ("W/m³", lambda _u: _u.power)}
 TOOLS = {**Simulator.TOOLS, "flow": Tool(say("push", "밀기")), "heat": Tool(say("heat", "데우기"))}
 TOOLS["erase"] = TOOLS.pop("erase")             # the last
 PART = 0.05                                     # of time, between two pictures
@@ -39,27 +50,28 @@ PART = 0.05                                     # of time, between two pictures
 class ProgramSettings:
     example: str = program.begin_with(EXAMPLES)
     show: str = program.look_at(VIEWS)
-    tau: float = of(Settings, "tau", log=True, glyph=glyphs.tau, label=say("Memory  τ", "기억  τ"))
-    heat: float = of(Settings, "heat", log=True, glyph=glyphs.heat, label=say("Heat", "열"))
+    medium: str = param("air", choices=(*GASES, "none"), names=[*(_g.name for _g in GASES.values()), say("none: numbers of the equation", "없음: 식의 수 그대로")], group="medium", label=say("Read as, at 300 K and 1 atm", "300 K, 1 기압의"), help="The equation has no size of its own; the gas gives it one")
+    tau: float = of(Settings, "tau", group="medium", log=True, glyph=glyphs.tau, label=say("Memory  τ", "기억  τ"))
+    heat: float = of(Settings, "heat", group="medium", log=True, glyph=glyphs.heat, label=say("Heat", "열"))
     pause: bool = program.pause()
     again: bool = program.again()
     file: bool = program.file()
     tool: str = program.draw_with(TOOLS)
     scene: str = program.scene()
-    dimensions: int = of(Settings, "dimensions", more=True, label=say("Dimensions", "차원"))
-    grid: int = of(Settings, "grid", more=True, label=say("Grid", "격자"))
-    equation: str = of(Settings, "equation", more=True, names=[say("field: velocity and heat tensor", "장: 유속과 열텐서"), "Navier–Stokes"], label=say("Equation", "방정식"))
-    gas: bool = of(Settings, "gas", more=True, label=say("Compressible", "압축성"))
-    inner: int = of(Settings, "inner", more=True, label=say("Heat within a molecule", "분자 안의 열 방향"))
-    order: int = of(Settings, "order", more=True, label=say("Cut after order", "절단 차수"))
-    bath: bool = of(Settings, "bath", more=True, label=say("Heat held from outside", "열을 밖에서 붙들기"))
-    cut: bool = of(Settings, "cut", more=True, label="D")
-    power: float = of(Settings, "power", more=True, label=say("Power", "구동"))
-    graph: str = param("energy", choices=("energy", "information", "grains"), names=[say("energy", "에너지"), say("information", "정보량"), say("rods in line", "막대의 정렬")], more=True, label=say("Graph", "그래프"), help="What is drawn against time")
-    start: str = of(Settings, "start", more=True, label=say("Start", "처음 속도"))
-    seed: int = of(Settings, "seed", more=True, label=say("Seed", "난수"))
-    close: float = of(Settings, "close", more=True, log=True, label=say("Closeness of D", "D 의 정밀도"))
-    until: float = param(10.0, low=0.1, high=1000.0, more=True, label=say("Until", "끝 시간"), help="The time at which it stops")
+    dimensions: int = of(Settings, "dimensions", group="solve", label=say("Dimensions", "차원"))
+    grid: int = of(Settings, "grid", group="solve", label=say("Grid", "격자"))
+    equation: str = of(Settings, "equation", group="solve", names=[say("field: velocity and heat tensor", "장: 유속과 열텐서"), "Navier–Stokes"], label=say("Equation", "방정식"))
+    gas: bool = of(Settings, "gas", group="medium", label=say("Compressible", "압축성"))
+    inner: int = of(Settings, "inner", group="medium", more=True, label=say("Heat within a molecule", "분자 안의 열 방향"))
+    order: int = of(Settings, "order", group="solve", label=say("Cut after order", "절단 차수"))
+    bath: bool = of(Settings, "bath", group="applied", label=say("Heat held from outside", "열을 밖에서 붙들기"))
+    cut: bool = of(Settings, "cut", group="solve", more=True, label="D")
+    power: float = of(Settings, "power", group="applied", label=say("Power", "구동"))
+    graph: str = param("energy", choices=("energy", "information", "grains"), names=[say("energy", "에너지"), say("information", "정보량"), say("rods in line", "막대의 정렬")], group="result", label=say("Graph", "그래프"), help="What is drawn against time")
+    start: str = of(Settings, "start", group="applied", label=say("Start", "처음 속도"))
+    seed: int = of(Settings, "seed", group="applied", more=True, label=say("Seed", "난수"))
+    close: float = of(Settings, "close", group="solve", more=True, log=True, label=say("Closeness of D", "D 의 정밀도"))
+    until: float = param(10.0, low=0.1, high=1000.0, group="solve", label=say("Until", "끝 시간"), help="The time at which it stops")
 
 
 @dataclasses.dataclass
@@ -77,9 +89,9 @@ class Flowfield(Simulator):
     NAME, TITLE = "flowfield", say("A fluid of motion and heat", "운동과 열의 유체")
     DESCRIPTION = "A fluid as its mean velocity and its heat tensor, which trade with each other."
     X_LABEL, Y_LABEL = say("Time", "시간"), say("Energy", "에너지")
-    EXAMPLES, VIEWS, TOOLS, FIRST = EXAMPLES, VIEWS, TOOLS, "ball"
+    EXAMPLES, VIEWS, TOOLS, GROUPS, FIRST = EXAMPLES, VIEWS, TOOLS, GROUPS, "ball"
     Settings, Scene = ProgramSettings, Scene
-    LOOKS = Simulator.LOOKS | {"graph"}
+    LOOKS = Simulator.LOOKS | {"graph", "medium"}
     FRESH = frozenset({"dimensions", "grid", "start", "seed"})
 
     def window(self, settings):
@@ -105,19 +117,56 @@ class Flowfield(Simulator):
     def fineness(self, settings):
         return (3,)
 
+    @staticmethod
+    def units(settings):
+        return None if settings.medium == "none" else Units(settings.medium, settings.heat, settings.tau)
+
+    def _of_one(self, settings):
+        """(how much a 1 of what is shown is, its unit)."""
+        if settings.show == "grains":
+            return 100.0, "%"
+        _units = self.units(settings)
+        if _units is None or settings.show not in _UNIT:
+            return 1.0, ""
+        _unit, _one = _UNIT[settings.show]
+        return (_one(_units), _unit) if _unit in ("m/s", "K") else prefixed(_one(_units), _unit)
+
+    def unit(self, state, settings):
+        _units = self.units(settings)
+        if _units is None:
+            return "", 1.0
+        _one, _unit = prefixed(_units.length * SIDE, "m")
+        return _unit, _one / SIDE
+
+    def axes(self, settings):
+        _units = self.units(settings)
+        if _units is None:
+            return self.X_LABEL, self.Y_LABEL
+        _y = {"energy": say("Energy (kJ/m³)", "에너지 (kJ/m³)"), "information": say("Information", "정보량"), "grains": say("In line", "정렬")}[settings.graph]
+        return f"{self.X_LABEL} ({prefixed(_units.time, 's')[1]})", _y
+
     def picture(self, state, settings, fine):
-        return plane(state.fluid, settings.show, finer=fine)
+        return plane(state.fluid, settings.show, finer=fine) * self._of_one(settings)[0]
 
     def view(self, state, settings):
         if settings.show == "density" and not state.fluid.settings.gas:
             return View("", say("The density is kept at 1 (not compressible)", "밀도를 1로 고정해 두었습니다 (압축성 꺼짐)")), 1.0
-        return super().view(state, settings)
+        _view, _scale = super().view(state, settings)
+        return _view._replace(unit=self._of_one(settings)[1]), _scale
 
     def curves(self, state, settings):
-        return curves(state.rows, settings.graph)
+        _all, _units = curves(state.rows, settings.graph), self.units(settings)
+        if _units is None:
+            return _all
+        _high = _units.pressure / 1000 if settings.graph == "energy" else 1.0
+        return [(_t * prefixed(_units.time, "s")[0], _y * _high, _n) for _t, _y, _n in _all]
 
     def report(self, state, settings):
-        return report(state.rows)
+        _units, _line = self.units(settings), report(state.rows)
+        if _units is None:
+            return _line
+        return say(f"As {_units.gas.name}: the box is {said(_units.length * SIDE, 'm')} wide, a speed of 1 is {_units.velocity:.3g} m/s, {said(state.time * _units.time, 's')} have passed.   ",
+                   f"{_units.gas.name}(으)로 읽으면: 상자 폭 {said(_units.length * SIDE, 'm')}, 속도 1 은 {_units.velocity:.3g} m/s, {said(state.time * _units.time, 's')} 지남.   ") + _line
 
     def flow(self, state, settings):
         _fluid, _at = state.fluid, _cut(state.fluid)

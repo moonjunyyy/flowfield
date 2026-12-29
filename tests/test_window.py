@@ -31,7 +31,7 @@ def user(window, until):
         window.set("order", order, tell=True), window.set("show", show, tell=True)
         until(lambda: window.settings.order == order and window.state.fluid.settings.order == order, "the order")
         time.sleep(0.3)
-        assert window.status_line.startswith("t ="), window.status_line
+        assert "t = " in window.status_line and "µm" in window.status_line, window.status_line
     window.set("tau", 0.3, tell=True)
     until(lambda: "tau 0.3" in window.settings.scene, "the line of the scene that says tau")
     window.set("until", 3.0, tell=True)

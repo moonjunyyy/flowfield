@@ -63,3 +63,11 @@ def test_specks_go_with_the_fluid():
     _moved = _t._trail[-1] - _before
     assert np.allclose(np.where(_moved[:, 0] < -1, _moved[:, 0] + 2 * np.pi, _moved[:, 0]), 0.1) and np.allclose(_moved[:, 1], 0)
     assert _t.segments().shape == (50 * (KEPT - 1), 5)
+
+
+def test_units_of_air():
+    """The heat of the box is R T, and heat times tau its viscosity."""
+    from flowfield.units import ROOM, Units
+    u = Units("air", 2.0, 0.004)
+    assert abs(2.0 * u.velocity**2 / (287.05 * ROOM) - 1) < 1e-12 and abs(2.0 * 0.004 * u.velocity * u.length / 1.57e-5 - 1) < 1e-12
+    assert abs(2.0 * u.pressure / 101325 - 1) < 1e-12 and 50e-6 < 2 * 3.14159 * u.length < 70e-6
