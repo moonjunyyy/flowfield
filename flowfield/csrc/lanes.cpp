@@ -1,5 +1,6 @@
 #include "lanes.h"
 
+#include <cmath>
 #include <cstring>
 #include <utility>
 
@@ -281,8 +282,88 @@ void any_flux(int dimensions, int fields, const double* theta, const double* con
     else flux<3>(fields, theta, in, out, count);
 }
 
+/* Between two places the values run as the parabola through three of them, held back where that would make a new extreme. */
+inline double beside(double back, double here, double next)
+{
+    const double from = here - back, to = next - here, sign = to < 0 ? -1.0 : 1.0;
+    const double most = 2 * sign * (from * sign < to * sign ? from : to), step = sign * (2 * to + from) / 3;
+    const double least = step < most ? step : most;
+    return here + 0.5 * sign * (least > 0 ? least : 0.0);
+}
+
+template <int D, bool ROUND, bool INNER>
+void faces(int n, double freedom, const double* const* const* at_, double* const* flux, int count)
+{
+    constexpr int PAIRS = ROUND ? 1 : D * (D + 1) / 2, HEAT = 1 + D, WITHIN = HEAT + PAIRS, ALL = WITHIN + (INNER ? 1 : 0);
+    const double *in[4][ALL];
+    double* out[ALL];
+    for (int v = 0; v < ALL; v++)
+    {
+        out[v] = flux[v];
+        for (int p = 0; p < 4; p++) in[p][v] = at_[p][v];
+    }
+#pragma omp simd
+    for (int q = 0; q < count; q++)
+    {
+        double side[2][ALL], kept[2][ALL], carried[2][ALL], speed[2], far[2];
+        for (int s = 0; s < 2; s++)
+        {
+            double* const w = side[s];
+            for (int v = 0; v < ALL; v++) w[v] = s ? beside(in[3][v][q], in[2][v][q], in[1][v][q]) : beside(in[0][v][q], in[1][v][q], in[2][v][q]);
+            if constexpr (!ROUND)       // a line between two variances can leave them: then the place's own is taken
+            {
+                double* const t = w + HEAT;
+                double least = t[0] * t[1] - t[D] * t[D];
+                if constexpr (D == 3)
+                {
+                    const double whole = t[0] * (t[1] * t[2] - t[5] * t[5]) - t[3] * (t[3] * t[2] - t[5] * t[4]) + t[4] * (t[3] * t[5] - t[1] * t[4]);
+                    least = least < whole ? least : whole;
+                }
+                for (int v = 0; v < PAIRS; v++) t[v] = least > 0 ? t[v] : in[1 + s][HEAT + v][q];
+            }
+            const double density = w[0], u = w[1 + n];
+            const double across = ROUND ? w[HEAT] : w[HEAT + n];
+            speed[s] = u, far[s] = std::sqrt((ROUND ? 1 + 2 / freedom : 3.0) * across);
+            kept[s][0] = density, carried[s][0] = density * u;
+            for (int i = 0; i < D; i++)
+            {
+                kept[s][1 + i] = density * w[1 + i];
+                const double push = ROUND ? (i == n ? w[HEAT] : 0.0) : w[HEAT + at(D, i, n)];
+                carried[s][1 + i] = density * (w[1 + i] * u + push);
+            }
+            if constexpr (ROUND)
+            {
+                double motion = 0;
+                for (int i = 0; i < D; i++) motion += w[1 + i] * w[1 + i];
+                kept[s][HEAT] = 0.5 * density * (motion + freedom * w[HEAT]);
+                carried[s][HEAT] = u * (kept[s][HEAT] + density * w[HEAT]);
+            }
+            else
+                for (int i = 0; i < D; i++)
+                    for (int j = i; j < D; j++)
+                    {
+                        const int v = at(D, i, j);
+                        kept[s][HEAT + v] = density * (w[1 + i] * w[1 + j] + w[HEAT + v]);
+                        carried[s][HEAT + v] = u * kept[s][HEAT + v] + density * (w[1 + i] * w[HEAT + at(D, j, n)] + w[1 + j] * w[HEAT + at(D, i, n)]);
+                    }
+            if constexpr (INNER) kept[s][WITHIN] = density * w[WITHIN], carried[s][WITHIN] = u * kept[s][WITHIN];
+        }
+        const double a = speed[0] - far[0], b = speed[1] - far[1], c = speed[0] + far[0], d = speed[1] + far[1];
+        double low = a < b ? a : b, high = c > d ? c : d;
+        low = low < 0 ? low : 0.0, high = high > 0 ? high : 0.0;
+        const double part = 1 / (high - low);
+        for (int v = 0; v < ALL; v++) out[v][q] = part * (high * carried[0][v] - low * carried[1][v] + high * low * (kept[1][v] - kept[0][v]));
+    }
+}
+
+void any_faces(int dimensions, int n, bool round, bool inner, double freedom, const double* const* const* at_, double* const* flux, int count)
+{
+    if (dimensions == 2) (round ? faces<2, true, false> : inner ? faces<2, false, true> : faces<2, false, false>)(n, freedom, at_, flux, count);
+    else (round ? faces<3, true, false> : inner ? faces<3, false, true> : faces<3, false, false>)(n, freedom, at_, flux, count);
+}
+
 } // namespace
 
-Kernels VARIANT() { return {transform, any_products, climb, any_hold, any_flux}; }
+Kernels VARIANT() { return {transform, any_products, climb, any_hold, any_flux, any_faces}; }
 
 } // namespace flowfield

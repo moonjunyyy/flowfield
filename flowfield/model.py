@@ -14,6 +14,7 @@ SHOWN = {                                       # name; what the colours mean: a
     "spin": (say("spin", "회전"), say("Which way it turns", "도는 방향"), say("clockwise", "시계 방향"), say("none", "안 돎"), say("the other way", "반시계 방향"), False),
     "speed": (say("speed", "빠르기"), say("How fast it goes", "빠르기"), say("still", "멈춤"), "", say("fast", "빠름"), True),
     "warmth": (say("heat", "열"), say("Heat, against the beginning", "처음보다 뜨거운가"), say("colder", "식음"), say("the same", "그대로"), say("hotter", "데워짐"), False),
+    "density": (say("density", "밀도"), say("Density, against the beginning (of a gas)", "처음보다 빽빽한가 (압축될 때)"), say("thin", "옅음"), say("the same", "그대로"), say("dense", "짙음"), False),
     "lopsided": (say("shape", "찌그러짐"), say("How far the heat is from round", "열이 찌그러진 정도"), say("round", "둥긂"), "", say("stretched", "길쭉함"), True),
     "trade": (say("trade", "주고받기"), say("Motion and heat trade", "운동과 열의 주고받기"), say("heat to motion", "열 → 운동"), say("none", "없음"), say("motion to heat", "운동 → 열"), False)}
 EXAMPLES = {
@@ -41,7 +42,7 @@ class ProgramSettings:
     example: str = param("own", choices=tuple(EXAMPLES), names=[_e[0] for _e in EXAMPLES.values()], tiles=True, glyph=glyphs.example, label=say("Begin with", "시작"),
                          help="A scene to begin with")
     show: str = param("spin", choices=tuple(SHOWN), names=[_s[0] for _s in SHOWN.values()], tiles=True, glyph=glyphs.show, label=say("Look at", "보기"),
-                      help="spin: vorticity; speed; warmth: heat; lopsided: Theta out of round; trade: motion to heat")
+                      help="spin: vorticity; speed; warmth: heat; density: of a gas; lopsided: Theta out of round; trade: motion to heat")
     tau: float = _again("tau", log=True, glyph=glyphs.tau, label=say("Memory  τ", "기억  τ"))
     heat: float = _again("heat", log=True, glyph=glyphs.heat, label=say("Heat", "열"))
     pause: bool = param(False, button=True, label=say("Pause", "멈춤 / 계속"))
@@ -53,6 +54,8 @@ class ProgramSettings:
     dimensions: int = _again("dimensions", more=True, label=say("Dimensions", "차원"))
     grid: int = _again("grid", more=True, label=say("Grid", "격자"))
     equation: str = _again("equation", more=True, names=[say("field: velocity and heat tensor", "장: 유속과 열텐서"), "Navier–Stokes"], label=say("Equation", "방정식"))
+    gas: bool = _again("gas", more=True, label=say("The density moves", "밀도도 움직임 (압축성)"))
+    inner: int = _again("inner", more=True, label=say("Heat within a molecule", "분자 안의 열 방향"))
     order: int = _again("order", more=True, label=say("Cut after order", "절단 차수"))
     bath: bool = _again("bath", more=True, label=say("Heat held from outside", "열을 밖에서 붙들기"))
     cut: bool = _again("cut", more=True, label="D")
@@ -90,6 +93,8 @@ def plane(fluid, show, fields=None, finer=1):
     _u, _L, _t = _u[_at], _L[_at], None if _t is None else _t[_at]
     if show == "speed":
         _p = np.sqrt((_u**2).sum(0))
+    elif show == "density":
+        _p = fluid.density()[_at] - 1
     elif show == "spin":
         _p = _L[1, 0] - _L[0, 1]
     else:

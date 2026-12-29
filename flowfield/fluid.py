@@ -8,6 +8,7 @@ from m00nny_utils.util.params import param
 from .native import native
 from .scene import SIDE
 
+SHUT = 100.0                                    # a gas presses into a wall that yields, so its walls hold so many times faster
 PAIRS = {2: ((0, 0), (1, 1), (0, 1)), 3: ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))}
 
 
@@ -16,6 +17,8 @@ class Settings:
     dimensions: int = param(2, choices=(2, 3), help="Of the box and of the velocities")
     grid: int = param(128, choices=(16, 24, 32, 40, 48, 64, 72, 80, 96, 120, 128, 160, 192, 256, 384, 512), help="Places along a side of the box, 2 pi long")
     equation: str = param("field", choices=("field", "newton"), help="field: velocity and heat tensor; newton: Navier-Stokes of the viscosity heat * tau")
+    gas: bool = param(False, help="The density moves too: each place keeps an amount of the fluid, and that amount presses as density * Theta and carries sound")
+    inner: int = param(0, choices=(0, 1, 2, 3, 4, 5), help="Of a gas: directions of heat within a molecule; sound runs at sqrt((1 + 2 / (dimensions + inner)) heat), air has 5 in all")
     order: int = param(2, choices=(2, 3, 4), help="The last cumulant of the velocities that is followed: 2 Theta, 3 the flow of heat too, 4 one more; D stands for what is beyond")
     start: str = param("layers", choices=("layers", "random", "taylor-green", "still"), help="The velocity at the beginning; its mean square is 1")
     tau: float = param(0.05, low=0.001, high=10.0, help="Time in which the heat tensor becomes round")
@@ -54,7 +57,10 @@ class Fluid:
 
     def _make(self):
         _s = self.settings
-        self._flow = native.Flow(_s.dimensions, _s.grid, _s.order, _s.tau, _s.heat, _s.power, 2.5, _s.close, _s.bath, _s.cut, _s.equation == "newton", self._threads)
+        if _s.gas:
+            self._flow = native.Gas(_s.dimensions, _s.grid, _s.order, _s.tau, _s.heat, _s.power, _s.close, _s.bath, _s.cut, _s.equation == "newton", _s.inner, self._threads)
+        else:
+            self._flow = native.Flow(_s.dimensions, _s.grid, _s.order, _s.tau, _s.heat, _s.power, 2.5, _s.close, _s.bath, _s.cut, _s.equation == "newton", self._threads)
         self._hold()
 
     def _hold(self):
@@ -62,10 +68,13 @@ class Fluid:
         _all = self.scene and self.scene.holds(self.places, self.settings.heat, self.time)
         if _all is None:
             self.solid = None
-            self._flow.hold(None, None, None)
+            self._flow.hold(*(None,) * (4 if self.settings.gas else 3))
             return
-        _rate, _velocity, _heat, self.solid = _all
-        self._flow.hold(*(np.ascontiguousarray(_a, np.float64).ravel() for _a in (_rate, _velocity, _heat)))
+        _rate, _velocity, _heat, self.solid, _blown = _all
+        _given = [_rate, _velocity, _heat]
+        if self.settings.gas:                   # a wall of a gas lets nothing through; a wind comes with the density 1
+            _given = [np.where(_blown, _rate, _rate * SHUT), _velocity, _heat, np.where(_blown, 1.0, np.nan)]
+        self._flow.hold(*(np.ascontiguousarray(_a, np.float64).ravel() for _a in _given))
         self._still = 0.5 * SIDE / self.settings.grid / max(np.abs(_velocity).max(), 1e-9) if self.scene.moves() else np.inf
 
     def follow(self, settings, scene=None):
@@ -75,12 +84,27 @@ class Fluid:
         _before = self._flow
         self.settings, self.scene = settings, scene
         self._make()
-        self._flow.carry(_before)
+        if type(_before) is type(self._flow):
+            self._flow.carry(_before)
+        else:                                   # from or to a gas
+            _u, _, _t = _before.get()[-3:]
+            self._set(None, _u, _t if len(_t) else None)
 
-    def set(self, u, theta=None):
+    def set(self, u, theta=None, density=None):
+        """density: of a gas, else 1."""
         if theta is not None:
-            theta = np.ascontiguousarray([np.asarray(theta)[i, j] for i, j in PAIRS[self.settings.dimensions]], np.float64).ravel()
-        self._flow.set(np.ascontiguousarray(u, np.float64).ravel(), theta)
+            theta = [np.asarray(theta)[i, j] for i, j in PAIRS[self.settings.dimensions]]
+        self._set(density, u, theta)
+
+    def _set(self, density, u, theta):
+        _density, _u, _theta = (None if _a is None else _a if isinstance(_a, bytearray) else np.ascontiguousarray(_a, np.float64).ravel() for _a in (density, u, theta))
+        _u, _theta = (np.frombuffer(_a) if isinstance(_a, bytearray) else _a for _a in (_u, _theta))
+        if self.settings.gas:
+            self._flow.set(_density, _u, _theta)
+        elif _density is not None:
+            raise ValueError("only a gas has a density of its own")
+        else:
+            self._flow.set(_u, _theta)
 
     def advance(self, time, dt=None):
         """To `time`; dt: the longest step allowed, else what the fluid itself allows, asked again now and then."""
@@ -109,8 +133,19 @@ class Fluid:
     def fields(self):
         """u, gradient, theta (None for newton)."""
         _d = self.settings.dimensions
-        _u, _l, _t = (np.frombuffer(_a) for _a in self._flow.get())
+        _u, _l, _t = (np.frombuffer(_a) for _a in self._flow.get()[-3:])
         return _u.reshape(_d, *self._shape), _l.reshape(_d, _d, *self._shape), self._full(_t)
+
+    def density(self):
+        if self.settings.gas:
+            return np.frombuffer(self._flow.get()[0]).reshape(self._shape)
+        return np.ones(self._shape)
+
+    def push(self):
+        """The momentum that a gas has given since the last time to what stands in it: over the time, the force on it."""
+        if not self.settings.gas:
+            raise ValueError("only a gas tells what it pushes")
+        return np.array(self._flow.push())
 
     def change(self):
         """du/dt and dTheta/dt (None for newton)."""

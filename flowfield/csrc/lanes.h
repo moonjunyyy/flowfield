@@ -39,8 +39,12 @@ struct Kernels
     // what Theta loses to it is added to loss (null for a fluid without Theta)
     void (*hold)(int dimensions, const double* hold, const double* const* u, const double* const* theta, double* const* pull, double* const* loss, int count);
     void (*flux)(int dimensions, int fields, const double* theta, const double* const* in, double* const* out, int count);
+    // what a gas (gas.h) carries over `count` faces across the direction `n`: at[0 .. 3][value] are the places two and one before the
+    // face and one and two behind it. `round`: only one heat, of `freedom` directions; else Theta, and with `inner` the heat within
+    void (*faces)(int dimensions, int n, bool round, bool inner, double freedom, const double* const* const* at, double* const* flux, int count);
 };
 
+const Kernels& kernels();                       // the best this processor can do
 Kernels plain();
 #ifdef LIBM00NNY_X86
 Kernels avx2();

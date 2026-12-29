@@ -1,5 +1,6 @@
 #include "device/python.h"
 #include "flow.h"
+#include "gas.h"
 #include "solid.h"
 
 #include <mutex>
@@ -9,6 +10,7 @@ namespace {
 
 using namespace m00nny::device;
 using flowfield::Flow;
+using flowfield::Gas;
 using flowfield::Law;
 
 struct FlowObject
@@ -18,7 +20,15 @@ struct FlowObject
     std::mutex* busy;                           // one call at a time: they share the flow's room
 };
 
-Py_ssize_t numbers(const Flow& flow, int fields)
+struct GasObject
+{
+    PyObject_HEAD
+    Gas* gas;
+    std::mutex* busy;
+};
+
+template <typename Fluid>
+Py_ssize_t numbers(const Fluid& flow, int fields)
 {
     Py_ssize_t all = fields;
     for (int i = 0; i < flow.law.dimensions; i++) all *= flow.law.grid;
@@ -26,8 +36,8 @@ Py_ssize_t numbers(const Flow& flow, int fields)
 }
 
 /* act() without the GIL, and alone. */
-template <typename F>
-void alone(FlowObject* self, F&& act)
+template <typename Object, typename F>
+void alone(Object* self, F&& act)
 {
     const LibM00nnyNoGILScope without;
     const std::lock_guard<std::mutex> lock(*self->busy);
@@ -42,6 +52,14 @@ PyObject* bytes(Py_ssize_t count)
 }
 
 double* numbers_in(PyObject* array) { return reinterpret_cast<double*>(PyByteArray_AS_STRING(array)); }
+
+PyObject* described(const flowfield::Measure& m, int turns)
+{
+    return Py_BuildValue("{sdsdsdsdsdsdsdsdsdsdsdsi}", "motion", m.motion, "warmth", m.warmth, "information", m.information,
+                         "exchange", m.exchange, "strain", m.strain, "spin", m.spin, "least_heat", m.least_heat, "most_heat", m.most_heat,
+                         "most_speed", m.most_speed, "most_strain", m.most_strain, "broken", m.broken,
+                         "turns", turns);
+}
 
 PyObject*
 Flow_new
@@ -193,10 +211,7 @@ Flow_measure
     {
         flowfield::Measure m;
         alone(self, [&] { m = self->flow->measure(); });
-        return Py_BuildValue("{sdsdsdsdsdsdsdsdsdsdsdsi}", "motion", m.motion, "warmth", m.warmth, "information", m.information,
-                             "exchange", m.exchange, "strain", m.strain, "spin", m.spin, "least_heat", m.least_heat, "most_heat", m.most_heat,
-                             "most_speed", m.most_speed, "most_strain", m.most_strain, "broken", m.broken,
-                             "turns", self->flow->turns);
+        return described(m, self->flow->turns);
     });
 }
 
@@ -220,6 +235,196 @@ PyType_Slot Flow_slots[] =
 };
 
 PyType_Spec Flow_spec = {"flowfield._flow.Flow", sizeof(FlowObject), 0, Py_TPFLAGS_DEFAULT, Flow_slots};
+
+/* Numbers of an array, or null for None. */
+struct Given
+{
+    std::unique_ptr<Array> array;
+    const double* data = nullptr;
+    Given(PyObject* object, Py_ssize_t count)
+    {
+        if (object == Py_None) return;
+        array = std::make_unique<Array>(object, "d", 1);
+        if (array->view.shape[0] != count) throw std::invalid_argument("the arrays do not fit the grid");
+        data = static_cast<const double*>(array->view.buf);
+    }
+};
+
+PyObject*
+Gas_new
+(PyTypeObject *type, PyObject *args, PyObject *)
+{
+    Law law;
+    int bath, cut, newton, inner, threads;
+    if (!PyArg_ParseTuple(args, "iiiddddpppii", &law.dimensions, &law.grid, &law.order, &law.tau, &law.heat, &law.power, &law.close, &bath, &cut, &newton,
+                          &inner, &threads)) return NULL;
+    law.bath = bath, law.cut = cut, law.newton = newton;
+    return guarded([&]
+    {
+        auto gas = std::make_unique<Gas>(law, inner, threads);
+        auto* self = reinterpret_cast<GasObject*>(type->tp_alloc(type, 0));
+        if (!self) throw PythonError();
+        self->busy = new std::mutex, self->gas = gas.release();
+        return reinterpret_cast<PyObject*>(self);
+    });
+}
+
+void
+Gas_dealloc
+(GasObject *self)
+{
+    delete self->gas;
+    delete self->busy;
+    PyTypeObject* type = Py_TYPE(self);
+    type->tp_free(reinterpret_cast<PyObject*>(self));
+    Py_DECREF(type);
+}
+
+PyObject*
+Gas_set
+(GasObject *self, PyObject *args)
+{
+    PyObject *density, *u, *theta;
+    if (!PyArg_ParseTuple(args, "OOO", &density, &u, &theta)) return NULL;
+    return guarded([&]
+    {
+        const Gas& gas = *self->gas;
+        const Given a(density, numbers(gas, 1)), b(u, numbers(gas, gas.law.dimensions)), c(theta, numbers(gas, gas.pairs));
+        alone(self, [&] { self->gas->set(a.data, b.data, c.data); });
+        Py_INCREF(Py_None);
+        return Py_None;
+    });
+}
+
+PyObject*
+Gas_hold
+(GasObject *self, PyObject *args)
+{
+    PyObject *rate, *velocity, *heat, *density;
+    if (!PyArg_ParseTuple(args, "OOOO", &rate, &velocity, &heat, &density)) return NULL;
+    return guarded([&]
+    {
+        const Gas& gas = *self->gas;
+        const Given a(rate, numbers(gas, 1)), b(velocity, numbers(gas, gas.law.dimensions)), c(heat, numbers(gas, 1)), e(density, numbers(gas, 1));
+        if (a.data && !(b.data && c.data && e.data)) throw std::invalid_argument("what holds the gas has a velocity, a heat and a density");
+        alone(self, [&] { self->gas->hold(a.data, b.data, c.data, e.data); });
+        Py_INCREF(Py_None);
+        return Py_None;
+    });
+}
+
+PyObject*
+Gas_carry
+(GasObject *self, PyObject *other)
+{
+    if (Py_TYPE(other) != Py_TYPE(self) || other == reinterpret_cast<PyObject*>(self)) { PyErr_SetString(PyExc_TypeError, "another Gas is needed"); return NULL; }
+    return guarded([&]
+    {
+        auto* const from = reinterpret_cast<GasObject*>(other);
+        {
+            const LibM00nnyNoGILScope without;
+            const std::scoped_lock lock(*self->busy, *from->busy);
+            self->gas->carry(*from->gas);
+        }
+        Py_INCREF(Py_None);
+        return Py_None;
+    });
+}
+
+PyObject*
+Gas_get
+(GasObject *self, PyObject *)
+{
+    return guarded([&]
+    {
+        const int d = self->gas->law.dimensions;
+        PyObject *const density = bytes(numbers(*self->gas, 1)), *const u = bytes(numbers(*self->gas, d));
+        PyObject *const l = bytes(numbers(*self->gas, d * d)), *const theta = bytes(numbers(*self->gas, self->gas->pairs));
+        alone(self, [&] { self->gas->get(numbers_in(density), numbers_in(u), numbers_in(l), numbers_in(theta)); });
+        return Py_BuildValue("NNNN", density, u, l, theta);
+    });
+}
+
+PyObject*
+Gas_step
+(GasObject *self, PyObject *args)
+{
+    double dt;
+    int count;
+    if (!PyArg_ParseTuple(args, "di", &dt, &count)) return NULL;
+    return guarded([&]
+    {
+        alone(self, [&] { self->gas->step(dt, count); });
+        Py_INCREF(Py_None);
+        return Py_None;
+    });
+}
+
+PyObject*
+Gas_longest_step
+(GasObject *self, PyObject *)
+{
+    return guarded([&]
+    {
+        double dt = 0;
+        alone(self, [&] { dt = self->gas->longest_step(); });
+        return PyFloat_FromDouble(dt);
+    });
+}
+
+PyObject*
+Gas_push
+(GasObject *self, PyObject *)
+{
+    return guarded([&]
+    {
+        double out[3] = {0, 0, 0};
+        alone(self, [&] { self->gas->push(out); });
+        return self->gas->law.dimensions == 2 ? Py_BuildValue("dd", out[0], out[1]) : Py_BuildValue("ddd", out[0], out[1], out[2]);
+    });
+}
+
+PyObject*
+Gas_measure
+(GasObject *self, PyObject *)
+{
+    return guarded([&]
+    {
+        flowfield::GasMeasure m;
+        alone(self, [&] { m = self->gas->measure(); });
+        PyObject* const all = described(m, self->gas->turns);
+        if (!all) return all;
+        for (const auto& [name, value] : {std::pair{"least_density", m.least_density}, {"most_density", m.most_density}, {"mach", m.mach}})
+        {
+            PyObject* const number = PyFloat_FromDouble(value);
+            const bool wrong = !number || PyDict_SetItemString(all, name, number) < 0;
+            Py_XDECREF(number);
+            if (wrong) { Py_DECREF(all); return static_cast<PyObject*>(NULL); }
+        }
+        return all;
+    });
+}
+
+PyMethodDef Gas_methods[] =
+{
+    {"set",          (PyCFunction)Gas_set,          METH_VARARGS, "(density, u, Theta), flat; None: 1, still, the heat of the law."},
+    {"carry",        (PyCFunction)Gas_carry,        METH_O,       "Begins with what is in another gas of the same grid."},
+    {"hold",         (PyCFunction)Gas_hold,         METH_VARARGS, "(rate, velocity, heat, density), flat: what stands in the gas; a heat or a density that is no number is kept. None: nothing."},
+    {"get",          (PyCFunction)Gas_get,          METH_NOARGS,  "(density, u, d_j u_i, Theta) as bytearrays."},
+    {"step",         (PyCFunction)Gas_step,         METH_VARARGS, "(dt, how many)"},
+    {"longest_step", (PyCFunction)Gas_longest_step, METH_NOARGS,  "A time step that is stable now and follows tau."},
+    {"push",         (PyCFunction)Gas_push,         METH_NOARGS,  "The momentum given to what stands in the gas since the last time."},
+    {"measure",      (PyCFunction)Gas_measure,      METH_NOARGS,  "Means over the box and the farthest values."},
+    {NULL, NULL, 0, NULL} /* sentinel */
+};
+
+PyType_Slot Gas_slots[] =
+{
+    {Py_tp_new, (void*)Gas_new}, {Py_tp_dealloc, (void*)Gas_dealloc}, {Py_tp_methods, Gas_methods},
+    {Py_tp_doc, (void*)"Gas(dimensions, grid, order, tau, heat, power, close, bath, cut, newton, inner, threads)"}, {0, NULL}
+};
+
+PyType_Spec Gas_spec = {"flowfield._flow.Gas", sizeof(GasObject), 0, Py_TPFLAGS_DEFAULT, Gas_slots};
 
 /* (triangles [n][3][3] in 0 .. 1 of each axis, nx, ny, nz) -> bytes [nx][ny][nz], 1 inside. */
 PyObject*
@@ -306,6 +511,9 @@ PyInit__flow
     if (!module) return NULL;
     PyObject* type = PyType_FromSpec(&Flow_spec);
     if (!type || PyModule_AddObjectRef(module, "Flow", type) < 0) { Py_XDECREF(type); Py_DECREF(module); return NULL; }
+    Py_DECREF(type);
+    type = PyType_FromSpec(&Gas_spec);
+    if (!type || PyModule_AddObjectRef(module, "Gas", type) < 0) { Py_XDECREF(type); Py_DECREF(module); return NULL; }
     Py_DECREF(type);
     return module;
 }

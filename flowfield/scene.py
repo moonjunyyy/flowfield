@@ -207,11 +207,11 @@ class Scene:
         return _h
 
     def holds(self, places, heat, time=0.0):
-        """rate, velocity, heat (not a number where it is kept) and what is solid (0 .. 1), of the lines at this time; None: nothing."""
+        """rate, velocity, heat (not a number where it is kept) what is solid (0 .. 1) and where a wind comes in, of the lines at this time; None: nothing."""
         if not self.items:
             return None
         _d, _shape = len(places), places[0].shape
-        _rate, _velocity, _heat, _solid = np.zeros(_shape), np.zeros((_d, *_shape)), np.full(_shape, np.nan), np.zeros(_shape)
+        _rate, _velocity, _heat, _solid, _blown = np.zeros(_shape), np.zeros((_d, *_shape)), np.full(_shape, np.nan), np.zeros(_shape), np.zeros(_shape, bool)
         for _item in self.items:
             if _item.kind == "wind":
                 _v = _along(_item.velocity, _d)
@@ -233,7 +233,8 @@ class Scene:
             _rate = np.where(_over, _here, _rate)
             _velocity = np.where(_over, _moved, _velocity)
             _heat = np.where(_over, _held, _heat)
-        return _rate, _velocity, _heat, _solid
+            _blown = np.where(_over, _item.kind == "wind", _blown)
+        return _rate, _velocity, _heat, _solid, _blown
 
     def at(self, x, y, time=0.0):
         """The number of the line whose shape is at this place, the last one written first; None: none."""
