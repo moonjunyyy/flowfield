@@ -1,5 +1,5 @@
 """python flaps.py out.jsonl model mach reynolds swing [grid]: a gas of air (inner 3), Reynolds number of the chord 2; a wing (chord 2, wind 1) whose slat and flap swing out from t = 5 during `swing`;
-the forces on it in time. Lengths in the box of side 2 pi. model: newton or field, both of the viscosity heat * tau, the heat held."""
+the forces on it in time. Lengths in the box of side 2 pi. model: newton or field, both of the viscosity heat * tau; the wind comes in with the heat 1 / (1.4 mach^2), the wing keeps what it is given."""
 import json, sys, time, math
 import numpy as np
 from flowfield.fluid import Fluid, Settings
@@ -42,7 +42,7 @@ f = Fluid(s, scene=w, threads=2); began = time.time(); rows = []; broken = far =
 t = 0.0
 while t < 10-1e-9:
     t = round(t+0.05, 6); w.now = t; f.advance(t)
-    F = f.push()/0.05*1.0; m = f.measure(); broken = max(broken, m['broken']); far = max(far, m['mach']); rows.append([t, *map(float, F)])
+    F = f.push()/0.05; m = f.measure(); broken = max(broken, m['broken']); far = max(far, m['mach']); rows.append([t, *map(float, F)])
 line = dict(model=model, mach=mach, re=re, far=far, density=[m['least_density'], m['most_density']], heat=heat, tau=tau, swing=swing, grid=grid, broken=broken, seconds=round(time.time()-began), rows=rows)
 open(out, "a").write(json.dumps(line)+"\n")
 a = np.array(rows); m = lambda x, y, c: round(float(a[(a[:, 0] > x)&(a[:, 0] <= y), c].mean()), 4)
