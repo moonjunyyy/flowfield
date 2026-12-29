@@ -120,3 +120,16 @@ def user(window, until):
 
 if __name__ == "__main__":
     use(FlowProgram(), Settings(scene=SMALL + "wind(200)\n"), user, sys.argv[1])
+
+
+def test_the_gas_has_its_own_numbers():
+    from flowfield.units import GASES
+    air, argon = (FlowDeck(f"size(60)\nfluid({g})\nwind(100)\n") for g in ("air", "argon"))
+    assert air.flow.inner + 2 == 5 and argon.flow.inner + 2 == 3
+    for deck, sound in ((air, 347), (argon, 322)):
+        ways = deck.flow.inner + 2
+        assert math.sqrt((1 + 2 / ways) * GASES[deck.gas].constant * 300) == pytest.approx(sound, rel=5e-3)
+    hot = FlowDeck("size(60)\nfluid(air, temperature=600, pressure=0.5)\n")
+    assert hot.units.density == pytest.approx(air.units.density / 4) and GASES["air"].viscous(600) == pytest.approx(5.21e-5, rel=0.03)     # tables: 52.1 mm^2/s
+    with pytest.raises(DeckError, match="gold"):
+        FlowDeck("size(60)\ngrains(5, wood, diameter=1)\n".replace("wood", "'wood'"))

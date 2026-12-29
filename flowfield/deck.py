@@ -21,8 +21,10 @@ from .fluid import Settings as FluidSettings
 from .grains import Kind
 from .model import VIEWS, Flowfield, ProgramSettings, Story
 from .scene import SIDE, STARTS, Scene
-from .units import GASES, ROOM, Units
+from .units import GASES, Units
 
+DENSITY = {"silica": 2200.0, "gold": 19300.0, "silver": 10490.0, "cnt": 1400.0, "cdse": 5820.0, "cds": 4830.0, "zns": 4090.0, "alumina": 3950.0, "polymer": 1200.0, "cmc": 1590.0,
+           "pvp": 1200.0, "water": 997.0}       # kg/m^3, of the bulk; a thread of tubes is taken as 1400
 HEAT = 2.0                                      # the variance of the velocities in the numbers of the equation
 GRIDS = FluidSettings.__dataclass_fields__["grid"].metadata["choices"]
 
@@ -72,7 +74,7 @@ fluid(air)
 
 region("below", x=(20, 28), y=(0, 9), round=3)
 region("above", x=(20, 28), y=(23, 32), round=3)
-grains(120, diameter=1.2, density=2200)      """ + say("# balls, kg/m³", "# 공, kg/m³") + """
+grains(120, silica, diameter=1.2)      """ + say("# balls", "# 공") + """
 
 wind(100)
 """),
@@ -82,21 +84,21 @@ fluid(air)
 begin(lambda x, y: (200 * np.tanh(4 * np.sin(2*pi * y / 60)), 10 * np.sin(2*pi * x / 60)))
 """),
     ("own", "own", say("mine", "내 것"), ""))}
-TOOLS = {**{_k: Simulator.TOOLS[_k] for _k in ("line", "circle", "box")}, "circle": Tool(say("circle", "원")), "erase": Simulator.TOOLS["erase"]}
+TOOLS = {"select": Tool(say("select", "선택"), glyphs.standard("select")), **{_k: Simulator.TOOLS[_k] for _k in ("line", "circle", "box")}, "circle": Tool(say("circle", "원")), "erase": Simulator.TOOLS["erase"]}
 GROUPS = {
     "script": (say("Script", "스크립트"), ""),
     "result": (say("Result", "결과"), say("What the curve under the picture is.", "그림 아래 곡선으로 무엇을 볼지.")),
     "words": (say("Words", "쓰는 말"), "\n\n".join((
         "size(x=60, y=60)\n" + say("The box, µm; what leaves on one side comes in on the other. A box that is lower than long has walls below and above. With z=60 it is three-dimensional.", "계산할 크기, µm. 한쪽으로 나가면 반대쪽에서 들어옵니다. 길이보다 낮으면 위아래가 벽입니다. z=60 까지 주면 3차원."),
-        "fluid(air)\n" + ", ".join(GASES) + say(", at 300 K and one atmosphere.", ". 300 K, 1 기압."),
+        "fluid(air)\nfluid(argon, temperature=500, pressure=0.2)\n" + ", ".join(GASES) + say(". K and atmospheres, 300 and 1 where not said: density, viscosity and the speed of sound follow.", ". K 와 기압, 적지 않으면 300 과 1. 밀도, 점성, 소리의 빠르기가 여기서 나옵니다."),
         'region("wall", x=(0, 60), y=(0, 5), round=1)\ncircle("post", at=(15, 30), diameter=8)\npolygon("wing", [(20,50), (50,52), (50,49)])\ndrawing("mark", file="wing.svg", x=(20, 60), y=40)\n' + say("What is solid: from where to where.", "단단한 것. 어디부터 어디까지."),
         'tilt("wing", -8)\nmove("post", velocity=(50, 0))\nturn("blade", 3.5)\n' + say("Tilted by degrees; moving, m/s; turning, turns in a µs.", "기울임(도), 움직임(m/s), 회전(µs 에 몇 바퀴)."),
         "wind(200)\nwind((200, 20))\n" + say("What comes in, m/s.", "들어오는 바람, m/s."),
         'temperature("wire", 600)\nheater("spot", 900, x=(10, 14), y=(28, 32))\n' + say("K, of a solid, or of a place that the fluid passes.", "K. 물체의 온도, 또는 유체가 지나가는 데우는 자리."),
-        'grains(120, diameter=1.2, density=2200)\ngrains("2%", diameter=0.5, length=5)\n' + say("Balls, or rods where they have a length: how many or what part, µm, kg/m³.", "공, length 를 주면 막대. 개수나 채운 비율, µm, kg/m³."),
+        'grains(120, silica, diameter=1.2)\ngrains("2%", cnt, diameter=0.5, length=5)\ngrains(50, 2500, diameter=2)\n' + say("Balls, or rods where they have a length: how many or what part, of what (or its density, kg/m³), µm. ", "공, length 를 주면 막대. 개수나 채운 비율, 재료(또는 밀도 kg/m³), µm. ") + ", ".join(DENSITY),
         'begin("random")\nbegin(lambda x, y: (100*np.sin(2*pi*y/60), 0*x))\n' + say("The velocity at the beginning: still, layers, random, taylor-green, or m/s at each place.", "처음 속도: still, layers, random, taylor-green, 또는 자리마다의 m/s."),
         'mesh(0.5)\nrun(until=500)\n' + say("The cell, µm; the end, ns.", "칸의 크기 µm, 끝 시각 ns."),
-        'model("field", order=2, compressible=True)\n' + say('The equation: "field" or "newton" (Navier-Stokes); order 2, 3, 4; inner: directions of heat within a molecule.', '방정식: "field" 또는 "newton"(나비에-스토크스). order 2, 3, 4. inner: 분자 안의 열 방향 수.'),
+        'model("field", order=2, compressible=True)\n' + say('The equation: "field" or "newton" (Navier-Stokes); order 2, 3, 4; inner: directions of heat within a molecule, those of the gas where not said.', '방정식: "field" 또는 "newton"(나비에-스토크스). order 2, 3, 4. inner: 분자 안의 열 방향 수, 적지 않으면 그 기체의 값.'),
         say("The rest is Python: for, if, def, np, math.", "나머지는 파이썬 그대로: for, if, def, np, math."))))}
 
 
@@ -138,11 +140,12 @@ class Built(Scene):
 class FlowDeck(Deck):
     """After it has run: flow (the settings of the equation), scene, units, ell (µm of a length of 1), high (what part of the square the box is)."""
     WORDS = (*Deck.WORDS, "fluid", "wind", "temperature", "heater", "move", "turn", "grains", "begin", "mesh", "run", "model")
-    NAMES = {_g: _g for _g in GASES}
+    NAMES = {**{_g: _g for _g in GASES}, **{_m: _m for _m in DENSITY}}
     PLAIN = "solid"
     LOW, SIDE = 0.0, SIDE
 
     def __init__(self, *_, **__):
+        self.at_kelvin, self.atmospheres = 300.0, 1.0
         self.gas, self.winds, self.warm, self.heaters, self.moving, self.turning, self.sown = "air", [], {}, [], {}, {}, []
         self.start, self.step, self.until, self.how = None, None, None, {}
         super().__init__(*_, **__)
@@ -152,10 +155,15 @@ class FlowDeck(Deck):
     def size(self, x, y=None, z=None):
         super().size(x, x if y is None else y, z)
 
-    def fluid(self, gas):
+    def things(self):
+        return [*self.regions, *(_r for _r, _ in self.heaters)]
+
+    def fluid(self, gas, temperature=300.0, pressure=1.0):
         if gas not in GASES:
             raise DeckError(say("a fluid is one of ", "유체는 이 중 하나입니다: ") + ", ".join(GASES))
-        self.gas = gas
+        if not 100 <= temperature <= 3000 or not pressure > 0:
+            raise DeckError(say("a gas is of 100 to 3000 K and a pressure above 0", "기체는 100 ~ 3000 K, 압력은 0보다 커야 합니다"))
+        self.gas, self.at_kelvin, self.atmospheres = gas, float(temperature), float(pressure)
 
     def polygon(self, name, material=None, points=(), z=None, round=0.0):
         if isinstance(material, (list, tuple, np.ndarray)):     # there is but one material: the points may come right after the name
@@ -196,7 +204,11 @@ class FlowDeck(Deck):
         self.named(name)
         self.turning[name] = float(turns)
 
-    def grains(self, how_many, diameter, length=None, density=2200.0):
+    def grains(self, how_many, material="silica", diameter=None, length=None, density=None):
+        if density is None:
+            density = DENSITY.get(material) if isinstance(material, str) else material
+        if density is None or diameter is None:
+            raise DeckError(say("as in: grains(120, silica, diameter=1.2); there are ", "이렇게 씁니다: grains(120, silica, diameter=1.2). 있는 재료: ") + ", ".join(DENSITY))
         if not diameter > 0 or not density > 0 or (length is not None and length < 2 * diameter):
             raise DeckError(say("a diameter and a density are above 0, and a rod is at least twice as long as wide", "지름과 밀도는 0보다 크고, 막대의 길이는 굵기의 두 배 이상입니다"))
         _part = float(how_many[:-1]) / 100 if isinstance(how_many, str) and how_many.endswith("%") else None
@@ -219,10 +231,10 @@ class FlowDeck(Deck):
             raise DeckError(say("the end is above 0 ns", "끝 시각은 0 ns 보다 뒤입니다"))
         self.until = float(until)
 
-    def model(self, equation="field", order=2, compressible=True, inner=0, bath=False, power=0.0, seed=1):
-        if equation not in ("field", "newton") or order not in (2, 3, 4) or inner not in range(6):
+    def model(self, equation="field", order=2, compressible=True, inner=None, bath=False, power=0.0, seed=1):
+        if equation not in ("field", "newton") or order not in (2, 3, 4) or (inner is not None and inner not in range(6)):
             raise DeckError(say('as in: model("field", order=3); "newton" is Navier-Stokes, order is 2, 3 or 4, inner 0 .. 5', '이렇게 씁니다: model("field", order=3). "newton" 은 나비에-스토크스, order 는 2, 3, 4, inner 는 0 .. 5'))
-        self.how = {"equation": equation, "order": order, "gas": bool(compressible), "inner": inner, "bath": bool(bath), "power": float(power), "seed": int(seed)}
+        self.how = {"equation": equation, "order": order, "gas": bool(compressible), **({} if inner is None else {"inner": inner}), "bath": bool(bath), "power": float(power), "seed": int(seed)}
 
     # ── what it means ──
 
@@ -239,15 +251,15 @@ class FlowDeck(Deck):
             raise DeckError(say("a cylinder, or a region with z, needs z in size(..)", "cylinder 나 z 가 있는 영역에는 size(..) 에도 z 가 있어야 합니다"))
         self.side, self.ell = _side, _side / SIDE
         _gas = GASES[self.gas]
-        _speed = math.sqrt(_gas.constant * ROOM / HEAT)
-        _diffusion = _gas.viscosity / (self.ell * 1e-6 * _speed)
+        _speed = math.sqrt(_gas.constant * self.at_kelvin / HEAT)
+        _diffusion = _gas.viscous(self.at_kelvin, self.atmospheres) / (self.ell * 1e-6 * _speed)
         _usual, _most = (128, 512) if "z" not in _long else (64, 128)
         _wanted = _side / self.step if self.step else _usual
         _grid = next((_g for _g in GRIDS if _g >= _wanted - 1e-6), None)
         if _grid is None or _grid > _most:
             raise DeckError(say(f"so small a cell makes {_wanted:.0f} along a side; {_most} is the most here, a cell of {_side / _most:.3g} µm", f"칸이 너무 작아 한 변에 {_wanted:.0f}개가 됩니다. 여기서는 {_most}개까지, 칸 {_side / _most:.3g} µm 까지입니다"))
-        self.flow = ProgramSettings(medium=self.gas, dimensions=len(_long), grid=_grid, diffusion=_diffusion, damping=HEAT / _diffusion, **self.how)
-        self.units = Units(self.gas, self.flow.damping, self.flow.diffusion)
+        self.flow = ProgramSettings(medium=self.gas, dimensions=len(_long), grid=_grid, diffusion=_diffusion, damping=HEAT / _diffusion, temperature=self.at_kelvin, pressure=self.atmospheres, **{"inner": _gas.ways - len(_long)} | self.how)
+        self.units = Units(self.gas, self.flow.damping, self.flow.diffusion, self.at_kelvin, self.atmospheres)
         self.scene = self._scene()
 
     def _scene(self):
@@ -297,7 +309,7 @@ class Settings:
     show: str = program.look_at(VIEWS)
     pause: bool = program.pause()
     again: bool = program.again()
-    tool: str = param("box", choices=tuple(TOOLS), names=[_t.name for _t in TOOLS.values()], tiles=True, glyph=lambda _c: TOOLS[_c].glyph or glyphs.standard(_c), group="bar", label=say("A drag", "끌면"),
+    tool: str = param("select", choices=tuple(TOOLS), names=[_t.name for _t in TOOLS.values()], tiles=True, glyph=lambda _c: TOOLS[_c].glyph or glyphs.standard(_c), group="bar", label=say("A drag", "끌면"),
                       help="What a drag on the picture puts there, as a line of the script")
     names: bool = param(True, group="result", label=say("Names", "이름"))
     graph: str = param("energy", choices=("energy", "information", "grains"), names=[say("energy", "에너지"), say("information", "정보량"), say("rods in line", "막대의 정렬")], group="result", label=say("Curve", "아래 곡선"), help="What is drawn against time")
@@ -404,8 +416,8 @@ class FlowProgram(Simulator):
     def report(self, state, settings):
         _d, _u = state.deck, state.deck.units
         _fast = float(np.sqrt((state.fluid.fields()[0] ** 2).sum(0)).max()) * _u.velocity
-        _line = say(f"{said(state.time * _u.time, 's')}. {_u.gas.name}, {_d.flow.grid} cells of {_d.side / _d.flow.grid:.3g} µm along a side. Fastest {_fast:.3g} m/s.",
-                    f"{said(state.time * _u.time, 's')}. {_u.gas.name}, 한 변에 {_d.flow.grid}칸, 한 칸 {_d.side / _d.flow.grid:.3g} µm. 가장 빠른 곳 {_fast:.3g} m/s.")
+        _line = say(f"{said(state.time * _u.time, 's')}. {_u.gas.name} {_d.at_kelvin:g} K, {_d.flow.grid} cells of {_d.side / _d.flow.grid:.3g} µm along a side. Fastest {_fast:.3g} m/s.",
+                    f"{said(state.time * _u.time, 's')}. {_u.gas.name} {_d.at_kelvin:g} K, 한 변에 {_d.flow.grid}칸, 한 칸 {_d.side / _d.flow.grid:.3g} µm. 가장 빠른 곳 {_fast:.3g} m/s.")
         _broken = state.rows[-1]["broken"]
         return _line + (say(f" Theta is no variance at {100 * _broken:.2g} % of the places", f" Θ 가 분산이 아닌 자리 {100 * _broken:.2g} %") if _broken else "")
 

@@ -72,7 +72,7 @@ uv run python -m flowfield --help              # 모든 설정과 기본값
 
 ```python
 size(x=60, y=32)                          # 길이보다 낮으면 위아래가 벽인 관. z=60 을 주면 3차원
-fluid(air)                                # argon, helium. 300 K, 1 기압
+fluid(air)                                # argon, helium. fluid(argon, temperature=500, pressure=0.2)
 
 region("below", x=(20, 28), y=(0, 10), round=3)
 region("above", x=(20, 28), y=(22, 32), round=3)
@@ -88,10 +88,25 @@ wind(100)
 | `tilt(이름, 도)`, `move(이름, (u, v))`, `turn(이름, µs 에 몇 바퀴)` | 기울이기, 움직이기, 돌리기 |
 | `wind(200)`, `wind((200, 20))` | 들어오는 바람 |
 | `temperature(이름, K)`, `heater(이름, K, x, y)` | 물체의 온도, 유체가 지나가는 데우는 자리 |
-| `grains(120, diameter=1.2, length=None, density=2200)` | 공, 또는 막대. 개수나 `"2%"` |
+| `fluid(air, temperature=300, pressure=1)` | 기체, K, 기압. 밀도, 점성, 소리의 빠르기, 분자 안의 열 방향 수가 여기서 나온다 |
+| `grains(120, silica, diameter=1.2, length=None)` | 공, 또는 막대. 개수나 `"2%"`, 재료(`silica` `gold` `silver` `cnt` `cdse` `cds` `zns` `alumina` `polymer` `cmc` `pvp` `water`) 또는 밀도 kg/m³ |
 | `begin("random")`, `begin(lambda x, y: (u, v))` | 처음 속도 |
 | `mesh(0.5)`, `run(until=500)` | 칸(µm), 끝 시각(ns) |
-| `model("field", order=2, compressible=True, inner=0)` | 방정식. `"newton"` 은 나비에–스토크스 |
+| `model("field", order=2, compressible=True)` | 방정식. `"newton"` 은 나비에–스토크스 |
+
+### 그림에서 고치기
+
+도구 **선택**(처음 켜져 있다)으로 그림 위의 것을 누르면 손잡이가 나온다. 끌면 스크립트의 그 줄에 있는 수가 바뀐다. 스크립트에서 줄에 커서를 두어도 그것이 골라진다.
+
+| 손 | 하는 일 |
+|---|---|
+| 끌기, 화살표 | 옮기기. 가까운 변에 붙는다(Alt 를 누르면 안 붙는다). Shift 는 곧게 |
+| 네모난 손잡이 | 늘이기. 다각형은 꼭짓점 옮기기 |
+| 둥근 손잡이 | 돌리기. Shift 는 15° 씩 |
+| Ctrl+D, Delete | 복제, 지우기 |
+| Ctrl+Z, Ctrl+Shift+Z | 되돌리기, 다시 하기 |
+
+`for` 로 늘어놓은 것은 한 줄에서 나왔으므로 함께 움직인다. 하나만 옮기려면 그 하나를 따로 적는다.
 
 상자는 정사각형이고 한쪽으로 나간 것은 반대쪽에서 들어온다. 한 변이 짧으면 남는 자리는 벽이다. 감쇠계수와 확산계수는 적지 않는다: 기체의 점성과 온도, 상자의 길이가 정한다.
 

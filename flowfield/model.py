@@ -52,7 +52,9 @@ PART = 0.05                                     # of time, between two pictures
 class ProgramSettings:
     example: str = program.begin_with(EXAMPLES)
     show: str = program.look_at(VIEWS)
-    medium: str = param("air", choices=(*GASES, "none"), names=[*(_g.name for _g in GASES.values()), say("none: numbers of the equation", "없음: 식의 수 그대로")], group="medium", label=say("Read as, at 300 K and 1 atm", "300 K, 1 기압의"), help="The equation has no size of its own; the gas gives it one")
+    medium: str = param("air", choices=(*GASES, "none"), names=[*(_g.name for _g in GASES.values()), say("none: numbers of the equation", "없음: 식의 수 그대로")], group="medium", label=say("Read as", "읽을 기체"), help="The equation has no size of its own; the gas gives it one")
+    temperature: float = param(300.0, low=100.0, high=3000.0, group="medium", more=True, unit="K", label=say("Its temperature", "기체의 온도"), help="Of the gas that it is read as: its viscosity and density follow")
+    pressure: float = param(1.0, low=1e-4, high=100.0, log=True, group="medium", more=True, unit="atm", label=say("Its pressure", "기체의 압력"), help="Of the gas that it is read as")
     damping: float = param(20.0, low=0.1, high=1000.0, log=True, group="medium", glyph=lambda _v: glyphs.tau(1 / _v), label=say("Damping coefficient  γ", "감쇠계수  γ"),
                           help="How fast a lopsided heat becomes round again: 1 over the time that takes")
     diffusion: float = param(0.05, low=1e-5, high=100.0, log=True, group="medium", glyph=lambda _v: glyphs.heat(min(250 * _v, 100)), label=say("Diffusion coefficient of momentum  ν", "운동량 확산계수  ν"),
@@ -104,7 +106,7 @@ class Flowfield(Simulator):
     X_LABEL, Y_LABEL = say("Time", "시간"), say("Energy", "에너지")
     EXAMPLES, VIEWS, TOOLS, GROUPS, FIRST = EXAMPLES, VIEWS, TOOLS, GROUPS, "ball"
     Settings, Scene = ProgramSettings, Scene
-    LOOKS = Simulator.LOOKS | {"graph", "medium"}
+    LOOKS = Simulator.LOOKS | {"graph", "medium", "temperature", "pressure"}
     FRESH = frozenset({"dimensions", "grid", "start", "seed"})
 
     def main(self, argv=None):
@@ -151,7 +153,7 @@ class Flowfield(Simulator):
 
     @staticmethod
     def units(settings):
-        return None if settings.medium == "none" else Units(settings.medium, settings.damping, settings.diffusion)
+        return None if settings.medium == "none" else Units(settings.medium, settings.damping, settings.diffusion, settings.temperature, settings.pressure)
 
     def _of_one(self, settings):
         """(how much a 1 of what is shown is, its unit)."""
@@ -198,7 +200,7 @@ class Flowfield(Simulator):
         if _units is None:
             return _line
         return say(f"As {_units.gas.name}: the box is {said(_units.length * SIDE, 'm')} wide, a speed of 1 is {_units.velocity:.3g} m/s, {said(state.time * _units.time, 's')} have passed.   ",
-                   f"{_units.gas.name} 300 K 기준: 상자 폭 {said(_units.length * SIDE, 'm')}, 속도 1 은 {_units.velocity:.3g} m/s, {said(state.time * _units.time, 's')} 지남.   ") + _line
+                   f"{_units.gas.name} {settings.temperature:g} K 기준: 상자 폭 {said(_units.length * SIDE, 'm')}, 속도 1 은 {_units.velocity:.3g} m/s, {said(state.time * _units.time, 's')} 지남.   ") + _line
 
     def flow(self, state, settings):
         _fluid, _at = state.fluid, _cut(state.fluid)
