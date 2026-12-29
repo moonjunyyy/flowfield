@@ -20,6 +20,7 @@ class Settings:
     heat: float = param(1.0, low=0.01, high=100.0, help="The heat (variance of the velocities along a line) at the beginning")
     bath: bool = param(False, help="The heat is held at its value from outside; else it stays in the fluid and the energy is kept")
     cut: bool = param(True, help="The jet above the second order takes away what it would (D); without it the end of the cut throws it back")
+    close: float = param(1e-4, low=1e-12, high=0.1, help="D is taken to about this share of its size")
     power: float = param(0.0, low=0.0, high=10.0, help="Energy given to the widest motions in a unit of time")
     seed: int = param(1, low=0, high=10**6, help="Of the random start")
 
@@ -34,8 +35,8 @@ class Fluid:
     def __init__(self, settings, u=None, theta=None, threads=None):
         self.settings, self.time = settings, 0.0
         self._shape = (settings.grid,) * settings.dimensions
-        self._flow = native.Flow(settings.dimensions, settings.grid, settings.tau, settings.heat, settings.power, 2.5, settings.bath,
-                                 settings.cut, settings.equation == "newton", threads or workers())
+        self._flow = native.Flow(settings.dimensions, settings.grid, settings.tau, settings.heat, settings.power, 2.5, settings.close,
+                                 settings.bath, settings.cut, settings.equation == "newton", threads or workers())
         self.set(begin(settings) if u is None else u, theta)
 
     def set(self, u, theta=None):
@@ -55,6 +56,8 @@ class Fluid:
             _now = min(_count, 20)
             self._flow.step(_step, _now)
             self.time = time if _now == _count else self.time + _now * _step
+        if not np.isfinite(self._flow.measure()["motion"]):
+            raise FloatingPointError(f"the fluid has no finite velocity any more at the time {self.time:.4g}")
 
     def fields(self):
         """u, gradient, theta (None for newton)."""
@@ -69,7 +72,8 @@ class Fluid:
 
     def measure(self):
         """Means over the box (motion |u|^2/2, warmth tr Theta/2, information log det Theta/2, exchange -Theta:grad u, strain
-        S:S, spin w.w, broken) and the farthest values. broken: the share of places where Theta is no variance any more."""
+        S:S, spin w.w, broken) and the farthest values;
+        turns: how often the operator in D was taken the last time. broken: the share of places where Theta is no variance any more."""
         return {"time": self.time, **self._flow.measure()}
 
     def _full(self, theta):

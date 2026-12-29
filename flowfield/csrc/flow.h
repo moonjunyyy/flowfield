@@ -15,9 +15,14 @@ The mean velocity u and the heat tensor Theta of a fluid that keeps its density,
     du/dt     + div(u u)     = - grad p - div Theta + force
     dTheta/dt + div(u Theta) = - L Theta - Theta L^T - (Theta - its round part) / tau - D[Theta]        L_ij = d_j u_i
 
-D is what the jet does that is cut off above the second order: at the wave number k it takes Theta away at the rate
+D is what the jet does that is cut off above the second order. Where Theta is the same everywhere it takes the wave number
+k away at the rate 2 h / (1/tau + sqrt(3 h)), h = k . Theta k: how far the heat along k reaches. Theta is not the same
+everywhere, so h is the operator it stands for,
 
-    D(k) = 2 h k^2 / (1/tau + sqrt(3 h) |k|),        h = the mean Theta along k.
+    D = 2 A / (1/tau + sqrt(3 A)),        A = - div(Theta(x) grad),
+
+of the Theta of each place. A takes nothing from a mean, so D keeps the energy; and D only mixes the Theta of places with
+weights above 0, so Theta stays a variance and log det Theta grows.
 
 The round part is tr Theta / d (the heat stays in the fluid, `bath` false), or a given heat (`bath` true).
 With `newton` the fluid is Navier and Stokes' of the viscosity heat * tau, and Theta is not there.
@@ -26,6 +31,7 @@ struct Law
 {
     int dimensions = 3, grid = 32;
     double tau = 0.1, heat = 1, power = 0, reach = 2.5;     // power: given to the wave numbers up to reach
+    double close = 1e-4;                                    // D[Theta] is taken to about this share of its size
     bool bath = false, cut = true, newton = false;
 };
 
@@ -47,13 +53,18 @@ public:
     void step(double dt, int count);
     double longest_step();                                  // that is still stable and follows tau
     Measure measure();
+    int turns = 0;                                          // of the last cut(): how many times A was taken
     const Law law;
     const int pairs, wide;                                  // of Theta; wide: the wave numbers that are kept along a line
 
 private:
     struct Parts;
     using Columns = std::function<void(int thread, int column, double* const* in, double* const* out)>;
-    void columns(const double* state, int loaded, int made, const Columns& act);    // act: LANES lines along the first axis
+    // gives a plane of the first wave number k of a field; room: two planes, for what it makes itself
+    using Load = std::function<void(int field, int k, double* room, const double*& re, const double*& im)>;
+    void columns(const Load& load, int loaded, int made, const Columns& act);       // act: LANES lines along the first axis
+    Load of(const double* state) const;                                             // u_i, d_j u_i, Theta
+    void cut(const double* state, double* out);                                     // out -= D[Theta], with the Theta that rates() left
     void rates(const double* state, double* out);                                   // all but the relaxation
     void relax(double* state, double time);                                         // the relaxation, exactly
     std::unique_ptr<Parts> own;

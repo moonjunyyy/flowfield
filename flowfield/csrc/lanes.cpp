@@ -145,8 +145,33 @@ void any_products(int dimensions, bool heat, const double* const* in, double* co
     else products<3>(heat, in, out, count);
 }
 
+template <int D>
+void flux(int fields, const double* theta, const double* const* in, double* const* out, int count)
+{
+    for (int v = 0; v < fields; v++)
+        for (int i = 0; i < D; i++)
+        {
+            const double *t[D], *g[D];
+            for (int j = 0; j < D; j++) t[j] = theta + static_cast<long>(at(D, i, j)) * count, g[j] = in[v * D + j];
+            double* const to = out[v * D + i];
+#pragma omp simd
+            for (int q = 0; q < count; q++)
+            {
+                double sum = 0;
+                for (int j = 0; j < D; j++) sum += t[j][q] * g[j][q];
+                to[q] = sum;
+            }
+        }
+}
+
+void any_flux(int dimensions, int fields, const double* theta, const double* const* in, double* const* out, int count)
+{
+    if (dimensions == 2) flux<2>(fields, theta, in, out, count);
+    else flux<3>(fields, theta, in, out, count);
+}
+
 } // namespace
 
-Kernels VARIANT() { return {transform, any_products}; }
+Kernels VARIANT() { return {transform, any_products, any_flux}; }
 
 } // namespace flowfield

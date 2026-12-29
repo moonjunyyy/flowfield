@@ -48,7 +48,7 @@ Flow_new
 {
     Law law;
     int bath, cut, newton, threads;
-    if (!PyArg_ParseTuple(args, "iiddddpppi", &law.dimensions, &law.grid, &law.tau, &law.heat, &law.power, &law.reach, &bath, &cut, &newton,
+    if (!PyArg_ParseTuple(args, "iidddddpppi", &law.dimensions, &law.grid, &law.tau, &law.heat, &law.power, &law.reach, &law.close, &bath, &cut, &newton,
                           &threads)) return NULL;
     law.bath = bath, law.cut = cut, law.newton = newton;
     return guarded([&]
@@ -153,9 +153,10 @@ Flow_measure
     {
         flowfield::Measure m;
         alone(self, [&] { m = self->flow->measure(); });
-        return Py_BuildValue("{sdsdsdsdsdsdsdsdsdsdsd}", "motion", m.motion, "warmth", m.warmth, "information", m.information,
+        return Py_BuildValue("{sdsdsdsdsdsdsdsdsdsdsdsi}", "motion", m.motion, "warmth", m.warmth, "information", m.information,
                              "exchange", m.exchange, "strain", m.strain, "spin", m.spin, "least_heat", m.least_heat, "most_heat", m.most_heat,
-                             "most_speed", m.most_speed, "most_strain", m.most_strain, "broken", m.broken);
+                             "most_speed", m.most_speed, "most_strain", m.most_strain, "broken", m.broken,
+                             "turns", self->flow->turns);
     });
 }
 
@@ -173,7 +174,7 @@ PyMethodDef Flow_methods[] =
 PyType_Slot Flow_slots[] =
 {
     {Py_tp_new, (void*)Flow_new}, {Py_tp_dealloc, (void*)Flow_dealloc}, {Py_tp_methods, Flow_methods},
-    {Py_tp_doc, (void*)"Flow(dimensions, grid, tau, heat, power, reach, bath, cut, newton, threads)"}, {0, NULL}
+    {Py_tp_doc, (void*)"Flow(dimensions, grid, tau, heat, power, reach, close, bath, cut, newton, threads)"}, {0, NULL}
 };
 
 PyType_Spec Flow_spec = {"flowfield._flow.Flow", sizeof(FlowObject), 0, Py_TPFLAGS_DEFAULT, Flow_slots};

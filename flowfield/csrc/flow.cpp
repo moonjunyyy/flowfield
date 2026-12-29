@@ -89,6 +89,8 @@ struct Flow::Parts
     Crew crew;
     Aligned<double> y, half, stage, a, b, c, e; // the state, and what a step needs
     Aligned<double> in, out;                    // [column][field][real, imaginary][first][LANES]
+    Aligned<double> theta;                      // in the places: [column][pair][n][LANES]
+    std::vector<Aligned<double>> directions;    // Lanczos'
     std::vector<Aligned<double>> room;          // for each thread
     std::vector<double> kept[3];                // the wave number along each axis, over a plane (not of the first axis)
 
@@ -120,6 +122,31 @@ struct Flow::Parts
     double* piece(Aligned<double>& all, int per, int column, int field) const      // [real, imaginary][first][LANES]
     {
         return all.get() + static_cast<std::size_t>(2 * first * LANES) * (static_cast<std::size_t>(column) * per + field);
+    }
+
+    int axis(int i) const { return i == 0 ? 0 : d == 2 ? 2 : i; }           // of the direction i
+
+    /* i k_j of a plane, into room; re and im are then there. */
+    void slope(int j, int k, const double*& re, const double*& im, double* room) const
+    {
+        const double* const along = kept[axis(j)].data();
+        for (std::size_t q = 0; q < slab; q++)
+        {
+            const double number = j ? along[q] : k;
+            room[q] = -number * im[q], room[slab + q] = number * re[q];
+        }
+        re = room, im = room + slab;
+    }
+
+    /* What is at r, i less i k_j of a plane. */
+    void less_slope(int j, int k, const double* re, const double* im, double* r, double* i) const
+    {
+        const double* const along = kept[axis(j)].data();
+        for (std::size_t q = 0; q < slab; q++)
+        {
+            const double number = j ? along[q] : k;
+            r[q] += number * im[q], i[q] -= number * re[q];
+        }
     }
 
     /* A plane of the first wave number `k`, from the wave numbers to the places of the other two axes, into its columns. */
@@ -206,45 +233,44 @@ Flow::Flow(const Law& law, int threads) : law(law), pairs(law.dimensions * (law.
 {
     if (law.dimensions != 2 && law.dimensions != 3) throw std::invalid_argument("two or three dimensions");
     if (law.grid < 8 || law.grid % LANES) throw std::invalid_argument("the grid must be a multiple of " + std::to_string(LANES));
-    if (!(law.tau > 0) || !(law.heat > 0) || !(law.power >= 0)) throw std::invalid_argument("tau and heat must be above 0, and power not below");
+    if (!(law.tau > 0) || !(law.heat > 0) || !(law.power >= 0) || !(law.close > 0)) throw std::invalid_argument("tau and heat must be above 0, close too, and power not below");
     own = std::make_unique<Parts>(law, law.dimensions + pairs, std::max(threads, 1));
 }
 
 Flow::~Flow() = default;
 
-/* loaded: how many of u_i, d_j u_i, Theta are given to act, in this order; made: how many fields it makes. */
-void Flow::columns(const double* state, int loaded, int made, const Columns& act)
+/* u_i, then d_j u_i, then Theta. */
+Flow::Load Flow::of(const double* state) const
+{
+    return [this, state](int field, int k, double* room, const double*& re, const double*& im)
+    {
+        const Parts& p = *own;
+        const int d = p.d;
+        const bool slope = field >= d && field < d + d * d;
+        const int source = slope ? (field - d) / d : field < d ? field : field - d * d;
+        re = state + p.one * source + p.slab * k, im = re + p.slab * p.first;
+        if (slope) p.slope((field - d) % d, k, re, im, room);
+        else if (k == 0 && source >= d && source < 2 * d)
+        {
+            std::memcpy(room, re, p.slab * sizeof(double));
+            room[0] += law.heat, re = room;
+        }
+    };
+}
+
+/* loaded: how many fields load gives to act; made: how many act makes. */
+void Flow::columns(const Load& load, int loaded, int made, const Columns& act)
 {
     Parts& p = *own;
-    const int d = p.d;
     const std::size_t need = static_cast<std::size_t>(2 * p.first * LANES) * p.columns;
     if (p.in.size < need * loaded) p.in = Aligned<double>(need * loaded);
     if (p.out.size < need * made) p.out = Aligned<double>(need * made);
     p.each(loaded * p.first, [&](int thread, int task)
     {
-        const int field = task % loaded, k = task / loaded;
         double* const room = p.room[thread].get();
-        const bool slope = field >= d && field < d + d * d;
-        const int source = slope ? (field - d) / d : field < d ? field : field - d * d;
-        const double *re = state + p.one * source + p.slab * k, *im = re + p.slab * p.first;
-        double *const hr = room + p.room[thread].size - 2 * p.slab - 32, *const hi = hr + p.slab;
-        if (slope)                              // i k_j u_i
-        {
-            const int axis = (field - d) % d == 0 ? 0 : d == 2 ? 2 : (field - d) % d;
-            const double* const along = p.kept[axis].data();
-            for (std::size_t q = 0; q < p.slab; q++)
-            {
-                const double number = axis ? along[q] : k;
-                hr[q] = -number * im[q], hi[q] = number * re[q];
-            }
-            re = hr, im = hi;
-        }
-        else if (k == 0 && source >= d && source < 2 * d)
-        {
-            std::memcpy(hr, re, p.slab * sizeof(double));
-            hr[0] += law.heat, re = hr;
-        }
-        p.open(re, im, loaded, field, k, room);
+        const double *re, *im;
+        load(task % loaded, task / loaded, room + p.room[thread].size - 2 * p.slab - 32, re, im);
+        p.open(re, im, loaded, task % loaded, task / loaded, room);
     });
 
     const int n = p.n, count = n * LANES;
@@ -297,8 +323,14 @@ void Flow::rates(const double* state, double* to)
 {
     Parts& p = *own;
     const int d = p.d, made = law.newton ? pairs : pairs * (d + 2), loaded = law.newton ? d : d + d * d + pairs;
-    columns(state, loaded, made, [&](int, int, double* const* in, double* const* out)
-    { kernels().products(d, !law.newton, in, out, p.n * LANES); });
+    const std::size_t count = static_cast<std::size_t>(p.n) * LANES;
+    const bool cuts = law.cut && !law.newton;
+    if (cuts && !p.theta.size) p.theta = Aligned<double>(count * pairs * p.columns);
+    columns(of(state), loaded, made, [&](int, int column, double* const* in, double* const* out)
+    {
+        kernels().products(d, !law.newton, in, out, static_cast<int>(count));
+        for (int s = 0; s < pairs && cuts; s++) std::memcpy(p.theta.get() + count * (static_cast<std::size_t>(column) * pairs + s), in[d + d * d + s], count * sizeof(double));
+    });
 
     double push = 0;
     const auto pushed = [&](double kk) { return kk > 0 && kk <= law.reach * law.reach; };
@@ -316,9 +348,6 @@ void Flow::rates(const double* state, double* to)
                 }
         push = low > 0 ? law.power / low : 0;
     }
-    double mean[6] = {};                        // Theta over the box
-    for (int s = 0; s < pairs && !law.newton; s++) mean[s] = state[p.one * (d + s)] + (s < d ? law.heat : 0);
-
     const std::size_t imaginary = p.slab * p.first;
     p.each(p.first, [&](int thread, int k)
     {
@@ -326,15 +355,8 @@ void Flow::rates(const double* state, double* to)
         double *const fr = room + p.room[thread].size - 2 * p.slab - 32, *const fi = fr + p.slab;
         const auto at = [&](double* all, int field) { return all + p.one * field + p.slab * k; };
         for (int f = 0; f < d + pairs; f++) std::memset(at(to, f), 0, p.slab * sizeof(double)), std::memset(at(to, f) + imaginary, 0, p.slab * sizeof(double));
-        // to -= i k_axis F
-        const auto less_slope = [&](int field, int axis, const double* re, const double* im)
-        {
-            double *const r = at(to, field), *const i = r + imaginary;
-            const double* const along = p.kept[axis].data();
-            if (axis == 0) for (std::size_t q = 0; q < p.slab; q++) r[q] += k * im[q], i[q] -= k * re[q];
-            else for (std::size_t q = 0; q < p.slab; q++) r[q] += along[q] * im[q], i[q] -= along[q] * re[q];
-        };
-        const auto axis = [d](int i) { return i == 0 ? 0 : d == 2 ? 2 : i; };
+        const auto less_slope = [&](int field, int j, const double* re, const double* im)
+        { p.less_slope(j, k, re, im, at(to, field), at(to, field) + imaginary); };
         for (int i = 0; i < d; i++)
             for (int j = i; j < d; j++)
             {
@@ -345,8 +367,8 @@ void Flow::rates(const double* state, double* to)
                     const double *const re = state + p.one * (d + s) + p.slab * k, *const im = re + imaginary;
                     for (std::size_t q = 0; q < p.slab; q++) fr[q] += re[q], fi[q] += im[q];
                 }
-                less_slope(i, axis(j), fr, fi);
-                if (i != j) less_slope(j, axis(i), fr, fi);
+                less_slope(i, j, fr, fi);
+                if (i != j) less_slope(j, i, fr, fi);
             }
         double *ur[3] = {}, *ui[3] = {};
         for (int i = 0; i < d; i++) ur[i] = at(to, i), ui[i] = ur[i] + imaginary;
@@ -371,27 +393,182 @@ void Flow::rates(const double* state, double* to)
             for (int j = 0; j < d; j++)
             {
                 p.close(fr, fi, made, pairs + j * pairs + s, k, room);
-                less_slope(d + s, axis(j), fr, fi);
+                less_slope(d + s, j, fr, fi);
             }
             p.close(fr, fi, made, pairs + d * pairs + s, k, room);
             double *const r = at(to, d + s), *const i = r + imaginary;
             for (std::size_t q = 0; q < p.slab; q++) r[q] -= fr[q], i[q] -= fi[q];
         }
-        if (!law.cut) return;
-        for (std::size_t q = 0; q < p.slab; q++)
+    });
+    if (cuts) cut(state, to);
+}
+
+namespace {
+
+/* The function `f` of a symmetric matrix of three diagonals, times the first unit vector (Jacobi's and QL's way). */
+template <typename F>
+std::vector<double> of_diagonals(std::vector<double> diagonal, std::vector<double> beside, F&& f)
+{
+    const int m = static_cast<int>(diagonal.size());
+    std::vector<double> turn(static_cast<std::size_t>(m) * m, 0.0);
+    for (int i = 0; i < m; i++) turn[i * m + i] = 1;
+    beside.resize(m, 0.0), beside[m - 1] = 0;
+    for (int l = 0; l < m; l++)
+        for (int tries = 0; tries < 60; tries++)
         {
-            const double number[3] = {static_cast<double>(k), d == 2 ? p.kept[2][q] : p.kept[1][q], d == 2 ? 0 : p.kept[2][q]};
-            double h = 0;                       // k . Theta k
-            for (int i = 0; i < d; i++)
-                for (int j = 0; j < d; j++) h += number[i] * mean[place(d, i, j)] * number[j];
-            h = std::max(h, 0.0);
-            const double rate = 2 * h / (1 / law.tau + std::sqrt(3 * h));
-            for (int s = 0; s < pairs; s++)
+            int e = l;
+            while (e < m - 1 && std::abs(beside[e]) > 1e-17 * (std::abs(diagonal[e]) + std::abs(diagonal[e + 1]))) e++;
+            if (e == l) break;
+            double g = (diagonal[l + 1] - diagonal[l]) / (2 * beside[l]), r = std::hypot(g, 1.0);
+            g = diagonal[e] - diagonal[l] + beside[l] / (g + std::copysign(r, g));
+            double s = 1, c = 1, moved = 0;
+            int i = e - 1;
+            for (; i >= l; i--)
             {
-                const double* const from = state + p.one * (d + s) + p.slab * k + q;
-                double* const here = at(to, d + s) + q;
-                here[0] -= rate * from[0], here[imaginary] -= rate * from[imaginary];
+                double b = c * beside[i];
+                const double x = s * beside[i];
+                beside[i + 1] = r = std::hypot(x, g);
+                if (r == 0) { diagonal[i + 1] -= moved, beside[e] = 0; break; }
+                s = x / r, c = g / r, g = diagonal[i + 1] - moved;
+                r = (diagonal[i] - g) * s + 2 * c * b, moved = s * r;
+                diagonal[i + 1] = g + moved, g = c * r - b;
+                for (int k = 0; k < m; k++)
+                {
+                    const double high = turn[k * m + i + 1], low = turn[k * m + i];
+                    turn[k * m + i + 1] = s * low + c * high, turn[k * m + i] = c * low - s * high;
+                }
             }
+            if (r == 0 && i >= l) continue;
+            diagonal[l] -= moved, beside[l] = g, beside[e] = 0;
+        }
+    std::vector<double> out(m, 0.0);
+    for (int i = 0; i < m; i++)
+        for (int k = 0; k < m; k++) out[k] += turn[k * m + i] * f(diagonal[i]) * turn[i];
+    return out;
+}
+
+constexpr int MOST_TURNS = 120;
+
+} // namespace
+
+/*
+D of each part of Theta, by Lanczos: A is taken again and again, and in the few directions that gives it is a small matrix,
+whose function is known. Every direction has the mean 0, whatever the number of turns, so the energy is kept to the last bits.
+*/
+void Flow::cut(const double* state, double* to)
+{
+    Parts& p = *own;
+    const int d = p.d;
+    const std::size_t imaginary = p.slab * p.first, all = p.one * pairs, count = static_cast<std::size_t>(p.n) * LANES;
+    const auto each_plane = [&](auto&& act)     // act(part of Theta, k, where the plane begins), real and imaginary
+    {
+        p.each(p.first * pairs, [&](int, int task)
+        {
+            const int s = task % pairs, k = task / pairs;
+            for (const std::size_t part : {std::size_t{0}, imaginary}) act(s, k, p.one * s + p.slab * k + part);
+        });
+    };
+    std::vector<double> sums(static_cast<std::size_t>(p.first) * pairs);
+    const auto product = [&](const double* x, const double* y)      // the mean of x y over the box, for each part
+    {
+        std::fill(sums.begin(), sums.end(), 0.0);
+        each_plane([&](int s, int k, std::size_t from)
+        {
+            double sum = 0;
+#pragma GCC ivdep
+            for (std::size_t q = from; q < from + p.slab; q++) sum += x[q] * y[q];
+            sums[k * pairs + s] += (k ? 2 : 1) * sum;
+        });
+        std::vector<double> out(pairs, 0.0);
+        for (int k = 0; k < p.first; k++)
+            for (int s = 0; s < pairs; s++) out[s] += sums[k * pairs + s];
+        return out;
+    };
+    const auto direction = [&](std::size_t i) -> double*
+    {
+        if (p.directions.size() <= i) p.directions.emplace_back(all);
+        return p.directions[i].get();
+    };
+
+    const double* const from = state + p.one * d;
+    double* v = direction(0);
+    each_plane([&](int s, int k, std::size_t at) { std::memcpy(v + at, from + at, p.slab * sizeof(double)); if (!k) v[p.one * s] = 0; });
+    std::vector<double> size = product(v, v);
+    std::vector<std::vector<double>> diagonal(pairs), beside(pairs), weight(pairs);
+    std::vector<char> done(pairs, 0);
+    double whole = 0;
+    for (double& one : size) one = std::sqrt(one), whole = std::max(whole, one);
+    if (whole == 0) return;
+    std::vector<double> scale(pairs);
+    for (int s = 0; s < pairs; s++) done[s] = size[s] <= 1e-14 * whole, scale[s] = done[s] ? 0 : 1 / size[s];
+    each_plane([&](int s, int, std::size_t at) { for (std::size_t q = at; q < at + p.slab; q++) v[q] *= scale[s]; });
+
+    const auto rate = [&](double a) { a = std::max(a, 0.0); return 2 * a / (1 / law.tau + std::sqrt(3 * a)); };
+    const Load slopes = [&](int field, int k, double* room, const double*& re, const double*& im)
+    {
+        re = v + p.one * (field / d) + p.slab * k, im = re + imaginary;
+        p.slope(field % d, k, re, im, room);
+    };
+    for (turns = 1; turns <= MOST_TURNS; turns++)
+    {
+        const int j = turns - 1;
+        double* const next = direction(j + 1);
+        v = direction(j);                       // direction() may have moved nothing, but v is the last one now
+        columns(slopes, d * pairs, d * pairs, [&](int, int column, double* const* in, double* const* out)
+        { kernels().flux(d, pairs, p.theta.get() + count * pairs * column, in, out, static_cast<int>(count)); });
+        const double* const before = j ? direction(j - 1) : nullptr;
+        p.each(p.first * pairs, [&](int thread, int task)
+        {
+            const int s = task % pairs, k = task / pairs;
+            double* const room = p.room[thread].get();
+            double *const fr = room + p.room[thread].size - 2 * p.slab - 32, *const fi = fr + p.slab;
+            double *const r = next + p.one * s + p.slab * k, *const i = r + imaginary;
+            std::memset(r, 0, p.slab * sizeof(double)), std::memset(i, 0, p.slab * sizeof(double));
+            for (int c = 0; c < d; c++)
+            {
+                p.close(fr, fi, d * pairs, s * d + c, k, room);
+                p.less_slope(c, k, fr, fi, r, i);
+            }
+        });
+        const std::vector<double> along = product(next, v);
+        each_plane([&](int s, int, std::size_t at)
+        {
+            const double back = j ? beside[s].back() : 0;
+            for (std::size_t q = at; q < at + p.slab; q++) next[q] -= along[s] * v[q] + (before ? back * before[q] : 0);
+        });
+        std::vector<double> left = product(next, next);
+        bool enough = true;
+        for (int s = 0; s < pairs; s++)
+        {
+            left[s] = std::sqrt(left[s]), scale[s] = 0;
+            if (!done[s])
+            {
+                diagonal[s].push_back(along[s]);
+                std::vector<double> now = of_diagonals(diagonal[s], beside[s], rate);
+                double change = 0, sum = 0;
+                for (int i = 0; i <= j; i++)
+                {
+                    const double past = i < static_cast<int>(weight[s].size()) ? weight[s][i] : 0;
+                    change += (now[i] - past) * (now[i] - past), sum += now[i] * now[i];
+                }
+                weight[s] = std::move(now);
+                done[s] = change <= law.close * law.close * sum || left[s] <= 1e-13 * std::abs(along[s]);
+                if (!done[s]) scale[s] = 1 / left[s];
+            }
+            beside[s].push_back(done[s] ? 0 : left[s]);
+            enough = enough && done[s];
+        }
+        if (enough) break;
+        each_plane([&](int s, int, std::size_t at) { for (std::size_t q = at; q < at + p.slab; q++) next[q] *= scale[s]; });
+    }
+    if (turns > MOST_TURNS) throw std::runtime_error("D could not be taken: Theta is no variance any more, or the grid is too fine for it");
+    each_plane([&](int s, int, std::size_t at)
+    {
+        for (std::size_t i = 0; i < weight[s].size(); i++)
+        {
+            const double* const one = p.directions[i].get();
+            const double part = size[s] * weight[s][i];
+            for (std::size_t q = at; q < at + p.slab; q++) to[p.one * d + q] -= part * one[q];
         }
     });
 }
@@ -463,7 +640,7 @@ void Flow::set(const double* u, const double* theta)
     Parts& p = *own;
     const int d = p.d, made = d + (theta && !law.newton ? pairs : 0), across = p.last / LANES;
     const std::size_t places = static_cast<std::size_t>(p.n) * p.middle * p.last, plane = static_cast<std::size_t>(p.middle) * p.last;
-    columns(p.y.get(), 0, made, [&](int, int column, double* const*, double* const* out)
+    columns(nullptr, 0, made, [&](int, int column, double* const*, double* const* out)
     {
         const std::size_t start = static_cast<std::size_t>(column / across) * p.last + (column % across) * LANES;
         for (int f = 0; f < made; f++)
@@ -503,7 +680,7 @@ void Flow::get(double* u, double* gradient, double* theta)
     Parts& p = *own;
     const int d = p.d, across = p.last / LANES;
     const std::size_t plane = static_cast<std::size_t>(p.middle) * p.last;
-    columns(p.y.get(), d + d * d + (law.newton ? 0 : pairs), 0, [&](int, int column, double* const* in, double* const*)
+    columns(of(p.y.get()), d + d * d + (law.newton ? 0 : pairs), 0, [&](int, int column, double* const* in, double* const*)
     {
         const std::size_t start = static_cast<std::size_t>(column / across) * p.last + (column % across) * LANES;
         lay(u, plane * p.n, d, in, p.n, plane, start), lay(gradient, plane * p.n, d * d, in + d, p.n, plane, start);
@@ -536,7 +713,7 @@ void Flow::change(double* u, double* theta)
                     a[p.one * (d + s) + here] -= (y[p.one * (d + s) + here] - (s < d && !law.bath ? trace / d : 0)) / law.tau;
             }
     if (!law.newton) for (int i = 0; i < d; i++) a[p.one * (d + i)] -= law.heat;     // columns() adds it back
-    columns(a, d + d * d + (law.newton ? 0 : pairs), 0, [&](int, int column, double* const* in, double* const*)
+    columns(of(a), d + d * d + (law.newton ? 0 : pairs), 0, [&](int, int column, double* const* in, double* const*)
     {
         const std::size_t start = static_cast<std::size_t>(column / across) * p.last + (column % across) * LANES;
         lay(u, plane * p.n, d, in, p.n, plane, start);
@@ -549,7 +726,7 @@ Measure Flow::measure()
     Parts& p = *own;
     const int d = p.d;
     std::vector<Measure> own_part(static_cast<std::size_t>(p.crew.size));
-    columns(p.y.get(), d + d * d + (law.newton ? 0 : pairs), 0, [&](int thread, int, double* const* in, double* const*)
+    columns(of(p.y.get()), d + d * d + (law.newton ? 0 : pairs), 0, [&](int thread, int, double* const* in, double* const*)
     {
         Measure m = own_part[static_cast<std::size_t>(thread)];
         for (int q = 0; q < p.n * LANES; q++)

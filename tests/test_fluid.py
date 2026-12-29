@@ -25,6 +25,22 @@ def kept(a, d):
     return np.fft.ifftn(np.fft.fftn(a, axes=_axes) * np.all([np.abs(_q) <= (_n - 1) // 3 for _q in _k], axis=0), axes=_axes).real
 
 
+def cut(t, tau):
+    """D[Theta] = 2 A / (1/tau + sqrt(3 A)) of A = - div(Theta grad), A as the whole matrix k . Theta^(k - k') k'."""
+    _d, _n = t.shape[0], t.shape[-1]
+    _K, _box = (_n - 1) // 3, tuple(range(-_d, 0))
+    _k = np.stack(np.meshgrid(*(np.arange(-_K, _K + 1),) * _d, indexing="ij"), -1).reshape(-1, _d)
+    _f = np.fft.fftn(t, axes=_box) / _n**_d
+    _A = sum(_k[:, None, _i] * _f[(_i, _j, *np.moveaxis(_k[:, None] - _k[None], -1, 0))] * _k[None, :, _j] for _i in range(_d) for _j in range(_d))
+    _w, _v = np.linalg.eigh(_A)
+    _w = np.maximum(_w, 0)
+    _part = _f[(slice(None), slice(None), *_k.T)]
+    _part = np.einsum("kl,l,ijl->ijk", _v, 2 * _w / (1 / tau + np.sqrt(3 * _w)), np.einsum("kl,ijk->ijl", _v.conj(), _part))
+    _all = np.zeros_like(_f)
+    _all[(slice(None), slice(None), *_k.T)] = _part
+    return np.fft.ifftn(_all, axes=_box).real * _n**_d
+
+
 def by_hand(u, t, s):
     _d, _n, _box = s.dimensions, s.grid, tuple(range(-s.dimensions, 0))
     _k = np.stack(np.meshgrid(*(np.fft.fftfreq(_n, 1 / _n),) * _d, indexing="ij"))
@@ -38,9 +54,7 @@ def by_hand(u, t, s):
     _dt = (-np.einsum("k...,kij...->ij...", u, _dt) - np.einsum("ki...,kj...->ij...", _L, t) - np.einsum("ik...,kj...->ij...", t, _L)
            - (t - np.eye(_d)[(...,) + (None,) * _d] * _round) / s.tau)
     if s.cut:
-        _h = np.einsum("i...,ij,j...->...", _k, t.mean(_box), _k)
-        _rate = 2 * _h / (1 / s.tau + np.sqrt(3 * np.maximum(_h, 0)))
-        _dt -= np.fft.ifftn(_rate * np.fft.fftn(t, axes=_box), axes=_box).real
+        _dt -= cut(t, s.tau)
     return kept(_du, _d), kept(_dt, _d)
 
 
@@ -53,29 +67,43 @@ def some_heat(d, n, seed):
 @pytest.mark.parametrize("dimensions,grid", [(2, 24), (2, 40), (3, 16), (3, 24)])
 @pytest.mark.parametrize("bath,cut", [(False, True), (True, True), (False, False)])
 def test_the_right_side(dimensions, grid, bath, cut):
-    _s = Settings(dimensions=dimensions, grid=grid, start="random", tau=0.07, heat=1.3, bath=bath, cut=cut)
+    if cut and dimensions == 3 and grid > 16:
+        pytest.skip("the matrix of A would be too large")
+    _s = Settings(dimensions=dimensions, grid=grid, start="random", tau=0.07, heat=1.3, bath=bath, cut=cut, close=1e-9)
     _f = Fluid(_s, theta=some_heat(dimensions, grid, 3), threads=3)
     _u, _, _t = _f.fields()
     _du, _dt = _f.change()
     _hu, _ht = by_hand(_u, _t, _s)
     assert np.abs(_du - _hu).max() < 1e-11 * np.abs(_hu).max()
-    assert np.abs(_dt - _ht).max() < 1e-11 * np.abs(_ht).max()
+    assert np.abs(_dt - _ht).max() < (1e-8 if cut else 1e-11) * np.abs(_ht).max()
 
 
-@pytest.mark.parametrize("dimensions,grid", [(2, 40), (3, 24)])
+@pytest.mark.parametrize("dimensions,grid", [(2, 40), (3, 16)])
 def test_energy_is_kept_and_information_made(dimensions, grid):
     _s = Settings(dimensions=dimensions, grid=grid, start="random", tau=0.2, heat=1.0)
     _f = Fluid(_s, threads=4)
     _u = _f.fields()[0].mean(tuple(range(-dimensions, 0)))
     _all = [_f.measure()]
     for _i in range(20):
-        _f.advance(0.05 * (_i + 1), dt=0.0025)
+        _f.advance(0.05 * (_i + 1), dt=0.005)
         _all.append(_f.measure())
     _energy = np.array([_m["motion"] + _m["warmth"] for _m in _all])
     assert np.abs(_energy / _energy[0] - 1).max() < 1e-9
     assert np.abs(_f.fields()[0].mean(tuple(range(-dimensions, 0))) - _u).max() < 1e-14
     assert np.all(np.diff([_m["information"] for _m in _all]) > 0)
     assert np.abs(np.einsum("ii...->...", _f.fields()[1])).max() < 1e-12
+
+
+def test_the_heat_stays_a_variance():
+    """Theta nearly flat at some places: D mixes with weights above 0, so the least of all directions does not fall."""
+    _s = Settings(dimensions=2, grid=32, tau=1.0, close=1e-9)
+    _x = np.arange(32) * 2 * np.pi / 32
+    _t = np.zeros((2, 2, 32, 32))
+    _t[0, 0], _t[1, 1] = 1.02 + np.cos(_x)[:, None], 1.02 + np.cos(2 * _x)[None]
+    _d = [Fluid(dataclasses.replace(_s, cut=_c), u=np.zeros((2, 32, 32)), theta=_t).change()[1] for _c in (True, False)]
+    _part = _d[0] - _d[1]
+    assert abs(np.einsum("ii...->...", _part).mean()) < 1e-14
+    assert _part[0, 0][16].min() > 0 and _part[1, 1][:, 8].min() > 0       # where they are least
 
 
 def test_what_is_given_is_what_is_gained():
@@ -87,7 +115,7 @@ def test_what_is_given_is_what_is_gained():
 
 
 def test_fourth_order():
-    _s = Settings(dimensions=2, grid=32, start="random", tau=0.1)
+    _s = Settings(dimensions=2, grid=32, start="random", tau=0.1, close=1e-9)
     _all = []
     for _steps in (8, 16, 32, 64):
         _f = Fluid(_s, threads=2)

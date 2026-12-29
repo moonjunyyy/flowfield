@@ -29,6 +29,8 @@ struct Kernels
     void (*transform)(const Transform& plan, double* re, double* im, double* work_re, double* work_im);
     // the products the equations need, of `count` places: see flow.cpp for the order of the fields
     void (*products)(int dimensions, bool heat, const double* const* in, double* const* out, int count);
+    // sum over j of Theta_ij d_j v, for each v: theta 00, 11, (22), 01, (02, 12), [count] each; in, out: [v][direction]
+    void (*flux)(int dimensions, int fields, const double* theta, const double* const* in, double* const* out, int count);
 };
 
 Kernels plain();

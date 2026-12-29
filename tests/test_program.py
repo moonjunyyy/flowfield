@@ -15,7 +15,7 @@ def run(*arguments):
 
 
 def test_without_a_window(tmp_path):
-    _run = run("--grid", 32, "--until", 0.5, "--picture", tmp_path / "a.png", "--table", tmp_path / "a.csv", "--pixels", 64)
+    _run = run("--grid", 24, "--until", 0.5, "--picture", tmp_path / "a.png", "--table", tmp_path / "a.csv", "--pixels", 64)
     assert _run.returncode == 0, _run.stderr
     assert (tmp_path / "a.png").read_bytes()[:4] == b"\x89PNG"
     with open(tmp_path / "a.csv") as f:

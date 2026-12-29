@@ -29,11 +29,14 @@ def trade(gradient, theta):
     """How the motion and the heat trade: - Theta : grad u at each place, above 0 where the motion gives to the heat.
 
     A viscosity ties the out-of-round part of Theta to the strain, so that it can only give; `tied` is the cosine between the
-    two as matrices (1 for a viscosity), `returned` what the heat gives back for each unit it is given."""
+    two as matrices (1 for a viscosity), `returned` what the heat gives back for each unit it is given,
+    `uneven` how much the heat differs from place to place (standard deviation / mean)."""
     _d = len(gradient)
     _S = 0.5 * (gradient + gradient.swapaxes(0, 1))
     _out = theta - np.eye(_d)[(...,) + (None,) * _d] * np.einsum("ii...->...", theta) / _d
     _given = -(_out * _S).sum((0, 1))
+    _warm = np.einsum("ii...->...", theta) / _d
     _back = -np.minimum(_given, 0).sum() / np.maximum(_given, 0).sum()
     return {"tied": float((_given / np.sqrt((_out**2).sum((0, 1)) * (_S**2).sum((0, 1)))).mean()),
-            "places that take back": float((_given < 0).mean()), "returned": float(_back)}
+            "places that take back": float((_given < 0).mean()), "returned": float(_back),
+            "uneven": float(_warm.std() / _warm.mean())}
