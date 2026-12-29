@@ -6,6 +6,7 @@ import numpy as np
 from m00nny_utils.util.params import param
 
 from .native import native
+from .scene import SIDE
 
 PAIRS = {2: ((0, 0), (1, 1), (0, 1)), 3: ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))}
 
@@ -15,12 +16,13 @@ class Settings:
     dimensions: int = param(2, choices=(2, 3), help="Of the box and of the velocities")
     grid: int = param(128, choices=(16, 24, 32, 40, 48, 64, 72, 80, 96, 120, 128, 160, 192, 256, 384, 512), help="Places along a side of the box, 2 pi long")
     equation: str = param("field", choices=("field", "newton"), help="field: velocity and heat tensor; newton: Navier-Stokes of the viscosity heat * tau")
-    start: str = param("layers", choices=("layers", "random", "taylor-green"), help="The velocity at the beginning; its mean square is 1")
+    order: int = param(2, choices=(2, 3, 4), help="The last cumulant of the velocities that is followed: 2 Theta, 3 the flow of heat too, 4 one more; D stands for what is beyond")
+    start: str = param("layers", choices=("layers", "random", "taylor-green", "still"), help="The velocity at the beginning; its mean square is 1")
     tau: float = param(0.05, low=0.001, high=10.0, help="Time in which the heat tensor becomes round")
     heat: float = param(1.0, low=0.01, high=100.0, help="The heat (variance of the velocities along a line) at the beginning")
     bath: bool = param(False, help="The heat is held at its value from outside; else it stays in the fluid and the energy is kept")
     cut: bool = param(True, help="The jet above the second order takes away what it would (D); without it the end of the cut throws it back")
-    close: float = param(1e-4, low=1e-12, high=0.1, help="D is taken to about this share of its size")
+    close: float = param(3e-3, low=1e-12, high=0.1, help="D is taken to about this share of its size")
     power: float = param(0.0, low=0.0, high=10.0, help="Energy given to the widest motions in a unit of time")
     seed: int = param(1, low=0, high=10**6, help="Of the random start")
 
@@ -32,12 +34,48 @@ def workers():
 class Fluid:
     """u: [i][places], gradient: [i][j][places] = d_j u_i, theta: [i][j][places]; the first of the places' axes is x_0."""
 
-    def __init__(self, settings, u=None, theta=None, threads=None):
-        self.settings, self.time = settings, 0.0
+    def __init__(self, settings, u=None, theta=None, threads=None, scene=None):
+        """scene: what stands in the box, and how it begins where u or theta are not given (scene.Scene)."""
+        self.settings, self.time, self.scene, self.solid = settings, 0.0, scene, None
+        # a thread for so many places: with fewer they wait for each other longer than they work
+        self._threads = threads or min(workers(), max(1, settings.grid**settings.dimensions // 8192))
         self._shape = (settings.grid,) * settings.dimensions
-        self._flow = native.Flow(settings.dimensions, settings.grid, settings.tau, settings.heat, settings.power, 2.5, settings.close,
-                                 settings.bath, settings.cut, settings.equation == "newton", threads or workers())
+        self.places = np.meshgrid(*(np.arange(settings.grid) * SIDE / settings.grid,) * settings.dimensions, indexing="ij")
+        self._make()
+        if scene is not None:
+            _heat = scene.heat(self.places) if theta is None else None
+            if _heat is not None:
+                theta = np.eye(settings.dimensions)[(...,) + (None,) * settings.dimensions] * _heat
+            if u is None:
+                u = scene.begin(self.places, lambda _start: begin(settings, _start))
+                if self.solid is not None:
+                    u = u * (1 - self.solid)
         self.set(begin(settings) if u is None else u, theta)
+
+    def _make(self):
+        _s = self.settings
+        self._flow = native.Flow(_s.dimensions, _s.grid, _s.order, _s.tau, _s.heat, _s.power, 2.5, _s.close, _s.bath, _s.cut, _s.equation == "newton", self._threads)
+        self._hold()
+
+    def _hold(self):
+        """Tells the flow what stands in it now."""
+        _all = self.scene and self.scene.holds(self.places, self.settings.heat, self.time)
+        if _all is None:
+            self.solid = None
+            self._flow.hold(None, None, None)
+            return
+        _rate, _velocity, _heat, self.solid = _all
+        self._flow.hold(*(np.ascontiguousarray(_a, np.float64).ravel() for _a in (_rate, _velocity, _heat)))
+        self._still = 0.5 * SIDE / self.settings.grid / max(np.abs(_velocity).max(), 1e-9) if self.scene.moves() else np.inf
+
+    def follow(self, settings, scene=None):
+        """Goes on from here with other settings, or with something else in the box; the grid stays."""
+        if (settings.grid, settings.dimensions) != (self.settings.grid, self.settings.dimensions):
+            raise ValueError("a fluid keeps its grid")
+        _before = self._flow
+        self.settings, self.scene = settings, scene
+        self._make()
+        self._flow.carry(_before)
 
     def set(self, u, theta=None):
         if theta is not None:
@@ -46,6 +84,15 @@ class Fluid:
 
     def advance(self, time, dt=None):
         """To `time`; dt: the longest step allowed, else what the fluid itself allows, asked again now and then."""
+        while self.time < time - 1e-12:
+            if self.scene is not None and self.scene.moves():
+                self._hold()                    # what moves is where it is now, and is moved again when it is half a place farther
+                _next = min(time, self.time + self._still)
+                self._go(_next, dt)
+            else:
+                self._go(time, dt)
+
+    def _go(self, time, dt):
         while self.time < time - 1e-12:
             _left = time - self.time
             _step = min(dt or self._flow.longest_step(), _left)
@@ -86,16 +133,19 @@ class Fluid:
         return _all
 
 
-def begin(settings):
-    """The velocity at the beginning, of the mean square 1."""
+def begin(settings, start=None):
+    """The velocity at the beginning, of the mean square 1 (or none: still); start: else the settings'."""
+    start = start or settings.start
     _n, _d = settings.grid, settings.dimensions
     _x = np.meshgrid(*(np.arange(_n) * 2 * np.pi / _n,) * _d, indexing="ij")
     _random = np.random.default_rng(settings.seed)
-    if settings.start == "taylor-green":
+    if start == "still":
+        return np.zeros((_d, *_x[0].shape))
+    if start == "taylor-green":
         _u = [np.sin(_x[0]) * np.cos(_x[1]), -np.cos(_x[0]) * np.sin(_x[1])]
         if _d == 3:
             _u = [_a * np.cos(_x[2]) for _a in _u] + [np.zeros_like(_x[0])]
-    elif settings.start == "layers":            # two layers that slide on each other, a little uneven
+    elif start == "layers":            # two layers that slide on each other, a little uneven
         _width = 0.2
         _u = [np.where(_x[1] < np.pi, np.tanh((_x[1] - np.pi / 2) / _width), np.tanh((3 * np.pi / 2 - _x[1]) / _width)),
               0.05 * sum(np.sin(_k * _x[0] + _p) for _k, _p in zip((1, 2, 3), _random.uniform(0, 2 * np.pi, 3)))]

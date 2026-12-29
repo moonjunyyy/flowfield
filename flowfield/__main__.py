@@ -25,7 +25,8 @@ def main(argv=None):
         if _arguments.picture:
             from m00nny_utils.gui.picture import render_field
             from m00nny_utils.util.png import save_png
-            save_png(_arguments.picture, render_field(model.plane(_fluid, _settings.show), _arguments.pixels, _arguments.pixels))
+            save_png(_arguments.picture, render_field(model.plane(_fluid, _settings.show, finer=3), _arguments.pixels, _arguments.pixels, model.SHOWN[_settings.show][5]))
+            print("{}: {} .. {}".format(*(model.SHOWN[_settings.show][_i] for _i in (1, 2, 4))))
         if _arguments.table:
             with open(_arguments.table, "w", newline="") as f:
                 _out = csv.DictWriter(f, _rows[0])

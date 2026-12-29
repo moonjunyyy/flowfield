@@ -1,0 +1,6 @@
+dimensions 3
+grid 64
+wind 1 0
+wall ball at 30% 51% 50% size 1.2
+heat 0.2
+tau 0.05

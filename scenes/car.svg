@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 210" fill="none" stroke="black" stroke-width="2">
+<!-- 투사도: 위 = 윗면, 아래 왼쪽 = 정면, 아래 오른쪽 = 오른쪽 측면 -->
+<path d="M10,10 h200 v80 h-200 z"/>
+<path d="M10,190 v-35 l45,-8 l30,-32 h70 l25,32 l30,8 v35 z"/>
+<path d="M240,190 v-45 l12,-30 h56 l12,30 v45 z"/>
+</svg>

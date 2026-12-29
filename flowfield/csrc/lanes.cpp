@@ -164,6 +164,117 @@ void flux(int fields, const double* theta, const double* const* in, double* cons
         }
 }
 
+constexpr int SOME = 64;                        // places taken together
+
+/* E of every field, into e: a round spread (its mean, its heat) less what there is. */
+void spread_less(const Ladder& ladder, const double* const* in, const double* const* mean, const double* heat, const double* kept, double given, int from, int some,
+                 double (*e)[SOME])
+{
+    const int d = ladder.dimensions;
+    double sum[SOME] = {};
+    for (int i = 0; i < d; i++)
+    {
+        const double *const u = in[i] + from, *const v = mean ? mean[i] + from : nullptr;
+#pragma omp simd
+        for (int q = 0; q < some; q++) e[i][q] = v ? v[q] - u[q] : 0;
+        const double* const t = in[d + i] + from;
+#pragma omp simd
+        for (int q = 0; q < some; q++) sum[q] += t[q] + e[i][q] * e[i][q];
+    }
+    for (int q = 0; q < some; q++) sum[q] = heat ? kept[from + q] * sum[q] / d + (1 - kept[from + q]) * heat[from + q] : given < 0 ? sum[q] / d : given;
+    for (int f = d; f < ladder.fields; f++)
+    {
+        const double* const k = in[f] + from;
+        const double round = f < 2 * d;
+#pragma omp simd
+        for (int q = 0; q < some; q++) e[f][q] = round * sum[q] - k[q];
+    }
+}
+
+void toward(const std::vector<Ladder::Parting>& partings, const double (*e)[SOME], const double* rate, double often, double* const* out, int from, int some)
+{
+    for (const Ladder::Parting& p : partings)
+    {
+        double product[SOME];
+        for (int q = 0; q < some; q++) product[q] = often * (rate ? rate[from + q] : 1.0);
+        for (const int f : p.parts)
+#pragma omp simd
+            for (int q = 0; q < some; q++) product[q] *= e[f][q];
+        double* const to = out[p.to] + from;
+#pragma omp simd
+        for (int q = 0; q < some; q++) to[q] += product[q];
+    }
+}
+
+void climb(const Ladder& ladder, const double* const* in, double* const* out, double often, double heat, const double* held, int count)
+{
+    double e[40][SOME];
+    const double* mean[3] = {};
+    for (int i = 0; i < ladder.dimensions && held; i++) mean[i] = held + static_cast<long>(i + 1) * count;
+    for (int from = 0; from < count; from += SOME)
+    {
+        const int some = count - from < SOME ? count - from : SOME;
+        for (int f = 0; f < ladder.fields; f++) std::memset(out[f] + from, 0, some * sizeof(double));
+        for (const Ladder::Term& t : ladder.terms)
+        {
+            const double *const a = in[t.a] + from, *const b = in[t.b] + from, share = t.share;
+            double* const to = out[t.to] + from;
+#pragma omp simd
+            for (int q = 0; q < some; q++) to[q] += share * a[q] * b[q];
+        }
+        if (!ladder.pairs.empty())              // the rest of a collision is a decay, which is taken exactly elsewhere
+        {
+            spread_less(ladder, in, nullptr, nullptr, nullptr, heat, from, some, e);
+            toward(ladder.pairs, e, nullptr, often, out, from, some);
+        }
+        if (!held) continue;
+        spread_less(ladder, in, mean, held + static_cast<long>(ladder.dimensions + 1) * count, held + static_cast<long>(ladder.dimensions + 2) * count, 0, from, some, e);
+        toward(ladder.partings, e, held, 1, out, from, some);
+    }
+}
+
+template <int D>
+void hold(const double* held, const double* const* u, const double* const* theta, double* const* pull, double* const* loss, int count)
+{
+    const double *const rate = held, *const heat = held + static_cast<long>(D + 1) * count, *const kept = heat + count;
+    double slip[D][64];
+    for (int from = 0; from < count; from += 64)
+    {
+        const int some = count - from < 64 ? count - from : 64;
+        for (int i = 0; i < D; i++)
+        {
+            const double *const a = u[i] + from, *const b = held + static_cast<long>(i + 1) * count + from, *const r = rate + from;
+            double *const s = slip[i], *const to = pull[i] + from;
+#pragma omp simd
+            for (int q = 0; q < some; q++) s[q] = a[q] - b[q], to[q] = -r[q] * s[q];
+        }
+        if (!loss) continue;
+        double round[64];
+#pragma omp simd
+        for (int q = 0; q < some; q++)
+        {
+            double sum = 0;
+            for (int i = 0; i < D; i++) sum += theta[i][from + q] + slip[i][q] * slip[i][q];
+            round[q] = kept[from + q] * sum / D + (1 - kept[from + q]) * heat[from + q];
+        }
+        for (int i = 0; i < D; i++)
+            for (int j = i; j < D; j++)
+            {
+                const double *const t = theta[at(D, i, j)] + from, *const r = rate + from, *const a = slip[i], *const b = slip[j];
+                double* const to = loss[at(D, i, j)] + from;
+                const double own = i == j;
+#pragma omp simd
+                for (int q = 0; q < some; q++) to[q] += r[q] * (t[q] - own * round[q] - a[q] * b[q]);
+            }
+    }
+}
+
+void any_hold(int dimensions, const double* held, const double* const* u, const double* const* theta, double* const* pull, double* const* loss, int count)
+{
+    if (dimensions == 2) hold<2>(held, u, theta, pull, loss, count);
+    else hold<3>(held, u, theta, pull, loss, count);
+}
+
 void any_flux(int dimensions, int fields, const double* theta, const double* const* in, double* const* out, int count)
 {
     if (dimensions == 2) flux<2>(fields, theta, in, out, count);
@@ -172,6 +283,6 @@ void any_flux(int dimensions, int fields, const double* theta, const double* con
 
 } // namespace
 
-Kernels VARIANT() { return {transform, any_products, any_flux}; }
+Kernels VARIANT() { return {transform, any_products, climb, any_hold, any_flux}; }
 
 } // namespace flowfield

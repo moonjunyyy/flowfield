@@ -1,12 +1,14 @@
 #ifndef FLOWFIELD_LANES_H
 #define FLOWFIELD_LANES_H
 
+#include "ladder.h"
+
 #include <vector>
 
 namespace flowfield {
 
 constexpr int LANES = 8;                        // lines transformed side by side, one number of each in a row
-constexpr int MOST_FIELDS = 32;                 // more than the 30 products of three dimensions
+constexpr int MOST_FIELDS = 172;                // more than the 34 cumulants of three dimensions with their 102 slopes, and what comes of them
 
 /* One pass of a transform: `radix` numbers become `radix` others, and are turned by the powers in `turn`. */
 struct Pass
@@ -29,7 +31,13 @@ struct Kernels
     void (*transform)(const Transform& plan, double* re, double* im, double* work_re, double* work_im);
     // the products the equations need, of `count` places: see flow.cpp for the order of the fields
     void (*products)(int dimensions, bool heat, const double* const* in, double* const* out, int count);
-    // sum over j of Theta_ij d_j v, for each v: theta 00, 11, (22), 01, (02, 12), [count] each; in, out: [v][direction]
+    // flux: sum over j of Theta_ij d_j v, for each v: theta 00, 11, (22), 01, (02, 12), [count] each; in, out: [v][direction]
+    // the products of a ladder, in: every field, then every slope; and what brings the velocities to a round spread: a collision
+    // (often: a unit of time; heat below 0: the one there is) and what holds the fluid (hold as below, or null)
+    void (*climb)(const Ladder& ladder, const double* const* in, double* const* out, double often, double heat, const double* hold, int count);
+    // the pull of what holds the fluid (flow.h): hold is rate, velocity .., heat, kept, [count] each. pull -> pull[i];
+    // what Theta loses to it is added to loss (null for a fluid without Theta)
+    void (*hold)(int dimensions, const double* hold, const double* const* u, const double* const* theta, double* const* pull, double* const* loss, int count);
     void (*flux)(int dimensions, int fields, const double* theta, const double* const* in, double* const* out, int count);
 };
 

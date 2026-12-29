@@ -45,3 +45,21 @@ def test_a_turning_place_and_a_stretched_one():
     _Q, _R = invariants(_turn)
     assert abs(_Q[0] - 1) < 1e-14 and _R[0] == 0
     assert summary((_turn + np.diag([-0.1, -0.1, 0.2])[..., None]))["stretched vortices (Q>0, R<0)"] == 1
+
+
+def test_a_scene_without_a_window(tmp_path):
+    (tmp_path / "a.txt").write_text("wind 1 0\nwall circle at 40% 50% size 1\ntau 0.1\n")
+    _run = run("--scene", tmp_path / "a.txt", "--grid", 24, "--until", 0.2, "--picture", tmp_path / "a.png", "--show", "speed", "--order", 3, "--pixels", 64)
+    assert _run.returncode == 0, _run.stderr
+    assert run("--scene", "wal\n", "--until", 0.1, "--table", tmp_path / "b.csv").returncode == 2
+
+
+def test_specks_go_with_the_fluid():
+    from flowfield.tracers import KEPT, Tracers
+    _t = Tracers(50)
+    _t._age[:] = 0
+    _before = _t._trail[-1].copy()
+    _t.move(np.stack([np.full((16, 16), 0.5), np.zeros((16, 16))]), None, 0.2)
+    _moved = _t._trail[-1] - _before
+    assert np.allclose(np.where(_moved[:, 0] < -1, _moved[:, 0] + 2 * np.pi, _moved[:, 0]), 0.1) and np.allclose(_moved[:, 1], 0)
+    assert _t.segments().shape == (50 * (KEPT - 1), 5)

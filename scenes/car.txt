@@ -1,0 +1,7 @@
+# 투사도 한 장으로 준 몸체 (윤곽선만 있어도 속을 채워 읽는다)
+dimensions 3
+grid 64
+wind 1 0
+wall drawing "car.svg" at 40% 50% 50% size 2.2
+heat 0.2
+tau 0.05
