@@ -726,6 +726,14 @@ void Flow::set(const double* u, const double* theta)
     for (int i = 0; i < d && made > d; i++) p.y.get()[p.one * (d + i)] -= law.heat;
 }
 
+void Flow::kick(const double* momentum)
+{
+    Parts& p = *own;
+    const std::vector<double> was(p.y.get(), p.y.get() + p.size);
+    set(momentum, nullptr);                     // it alone, without divergence
+    for (std::size_t q = 0; q < was.size(); q++) p.y.get()[q] += was[q];
+}
+
 void Flow::carry(const Flow& from)
 {
     Parts& p = *own;

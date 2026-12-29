@@ -1,6 +1,7 @@
 #include "device/python.h"
 #include "flow.h"
 #include "gas.h"
+#include "grains.h"
 
 #include <mutex>
 
@@ -108,6 +109,8 @@ Flow_set
         return Py_None;
     });
 }
+
+PyObject* Flow_kick(FlowObject*, PyObject*);
 
 PyObject*
 Flow_carry
@@ -220,6 +223,7 @@ PyMethodDef Flow_methods[] =
     {"carry",        (PyCFunction)Flow_carry,        METH_O,       "Begins with what is in another flow of the same grid."},
     {"hold",         (PyCFunction)Flow_hold,         METH_VARARGS, "(rate, velocity, heat), flat: what stands in the fluid; a heat that is no number is kept. None: nothing."},
     {"get",          (PyCFunction)Flow_get,          METH_NOARGS,  "(u, d_j u_i, Theta) as bytearrays."},
+    {"kick",         (PyCFunction)Flow_kick,         METH_O,       "Momentum [d][places], flat, given at once."},
     {"change",       (PyCFunction)Flow_change,       METH_NOARGS,  "(du/dt, dTheta/dt) as bytearrays."},
     {"step",         (PyCFunction)Flow_step,         METH_VARARGS, "(dt, how many)"},
     {"longest_step", (PyCFunction)Flow_longest_step, METH_NOARGS,  "A time step that is stable now and follows tau."},
@@ -371,6 +375,21 @@ Gas_longest_step
     });
 }
 
+template <typename Object>
+PyObject* kicked(Object* self, PyObject* given, auto Object::* fluid)
+{
+    return guarded([&]() -> PyObject*
+    {
+        const Array momentum(given, "d", 1);
+        if (momentum.view.shape[0] != numbers(*(self->*fluid), (self->*fluid)->law.dimensions)) throw std::invalid_argument("a momentum has dimensions times the places of the grid");
+        alone(self, [&] { (self->*fluid)->kick(static_cast<const double*>(momentum.view.buf)); });
+        Py_RETURN_NONE;
+    });
+}
+
+PyObject* Gas_kick(GasObject* self, PyObject* given) { return kicked(self, given, &GasObject::gas); }
+PyObject* Flow_kick(FlowObject* self, PyObject* given) { return kicked(self, given, &FlowObject::flow); }
+
 PyObject*
 Gas_push
 (GasObject *self, PyObject *)
@@ -412,6 +431,7 @@ PyMethodDef Gas_methods[] =
     {"get",          (PyCFunction)Gas_get,          METH_NOARGS,  "(density, u, d_j u_i, Theta) as bytearrays."},
     {"step",         (PyCFunction)Gas_step,         METH_VARARGS, "(dt, how many)"},
     {"longest_step", (PyCFunction)Gas_longest_step, METH_NOARGS,  "A time step that is stable now and follows tau."},
+    {"kick",         (PyCFunction)Gas_kick,         METH_O,       "Momentum [d][places], flat, given at once."},
     {"push",         (PyCFunction)Gas_push,         METH_NOARGS,  "The momentum given to what stands in the gas since the last time."},
     {"measure",      (PyCFunction)Gas_measure,      METH_NOARGS,  "Means over the box and the farthest values."},
     {NULL, NULL, 0, NULL} /* sentinel */
@@ -425,12 +445,81 @@ PyType_Slot Gas_slots[] =
 
 PyType_Spec Gas_spec = {"flowfield._flow.Gas", sizeof(GasObject), 0, Py_TPFLAGS_DEFAULT, Gas_slots};
 
+/* ── grains ── */
+
+long of_grid(int dimensions, int grid)
+{
+    if (dimensions < 2 || dimensions > 3 || grid < 3) throw std::invalid_argument("two dimensions or three, and three places or more along each");
+    return dimensions == 2 ? static_cast<long>(grid) * grid : static_cast<long>(grid) * grid * grid;
+}
+
+double* to_write(const Array& a)
+{
+    if (a.view.readonly) throw std::invalid_argument("the array is written to, and this one is read-only");
+    return static_cast<double*>(a.view.buf);
+}
+
+template <bool INTO>
+PyObject* Grains_trade(PyObject*, PyObject* args)
+{
+    return guarded([&]() -> PyObject*
+    {
+        PyObject *in, *at, *to;
+        int grid;
+        double side;
+        if (!PyArg_ParseTuple(args, "OidOO", &in, &grid, &side, &at, &to)) throw PythonError();
+        const Array values(in, "d", 2), places(at, "d", 2), out(to, "d", 2);
+        const int dimensions = static_cast<int>(places.view.shape[1]), count = static_cast<int>(values.view.shape[0]);
+        const long all = of_grid(dimensions, grid), many = places.view.shape[0];
+        const Array &fields = INTO ? out : values, &each = INTO ? values : out;
+        if (fields.view.shape[1] != all || each.view.shape[1] != many || fields.view.shape[0] != each.view.shape[0]) throw std::invalid_argument("fields are [count][places of the grid], what the grains have is [count][grains]");
+        double* const place = to_write(out);
+        const auto of = [](const Array& a) { return static_cast<const double*>(a.view.buf); };
+        for (long n = 0; n < many * dimensions; n++) if (!(std::abs(of(places)[n]) < 1e6)) throw std::invalid_argument("a grain is nowhere");
+        const LibM00nnyNoGILScope without;
+        if constexpr (INTO) flowfield::spread(of(values), count, dimensions, grid, side, of(places), many, place);
+        else flowfield::gather(of(values), count, dimensions, grid, side, of(places), many, place);
+        Py_RETURN_NONE;
+    });
+}
+
+PyObject* Grains_apart(PyObject*, PyObject* args)
+{
+    return guarded([&]() -> PyObject*
+    {
+        PyObject *at, *owners, *radii, *shares, *to;
+        double side;
+        if (!PyArg_ParseTuple(args, "OOOOdO", &at, &owners, &radii, &shares, &side, &to)) throw PythonError();
+        const Array beads(at, "d", 2), owner(owners, "i", 1), radius(radii, "d", 1), share(shares, "d", 1), move(to, "d", 2);
+        const Py_ssize_t many = beads.view.shape[0];
+        if (owner.view.shape[0] != many || radius.view.shape[0] != many || share.view.shape[0] != many || move.view.shape[0] != many || move.view.shape[1] != beads.view.shape[1] || beads.view.shape[1] < 2 || beads.view.shape[1] > 3)
+            throw std::invalid_argument("each bead has a place, an owner, a radius, a share and a move");
+        double* const out = to_write(move);
+        long pairs;
+        {
+            const LibM00nnyNoGILScope without;
+            pairs = flowfield::apart(static_cast<const double*>(beads.view.buf), static_cast<const int*>(owner.view.buf), static_cast<const double*>(radius.view.buf),
+                                     static_cast<const double*>(share.view.buf), many, static_cast<int>(beads.view.shape[1]), side, out);
+        }
+        return PyLong_FromLong(pairs);
+    });
+}
+
+PyMethodDef Flow_functions[] =
+{
+    {"gather", Grains_trade<false>, METH_VARARGS, "(fields [count][places], grid, side, grains [many][d], out [count][many])"},
+    {"spread", Grains_trade<true>,  METH_VARARGS, "(values [count][many], grid, side, grains [many][d], out [count][places]), added to out"},
+    {"apart",  Grains_apart,        METH_VARARGS, "(beads [many][d], owner, radius, share, side, move [many][d]) -> how many pairs overlap"},
+    {NULL, NULL, 0, NULL} /* sentinel */
+};
+
 PyModuleDef Flow_Module =
 {
     .m_base    = PyModuleDef_HEAD_INIT,
     .m_name    = "_flow",
     .m_doc     = "The mean velocity and the heat tensor of a fluid in a periodic box",
     .m_size    = -1,
+    .m_methods = Flow_functions,
 };
 
 } // namespace

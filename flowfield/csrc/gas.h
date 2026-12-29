@@ -46,6 +46,7 @@ public:
     // as Flow's; density: not a number where it is kept, else what comes in there is so dense
     void hold(const double* rate, const double* velocity, const double* heat, const double* density);
     void carry(const Gas& from);
+    void kick(const double* momentum);                      // [dimensions][grid]..: given at once to a unit of the box, the heat as it was
     void step(double dt, int count);
     double longest_step();
     GasMeasure measure();

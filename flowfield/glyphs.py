@@ -25,6 +25,8 @@ def heat(value):
 
 
 def show(choice):
+    if choice == "grains":
+        return [(ring(_x, _y, 0.07), 1, True, None) for _x, _y in ((0.25, 0.3), (0.45, 0.42), (0.36, 0.6), (0.62, 0.3), (0.78, 0.72))]
     if choice == "speed":
         return arrow(0.1, 0.78, 0.42, 0.78) + arrow(0.1, 0.5, 0.66, 0.5) + arrow(0.1, 0.22, 0.92, 0.22)
     if choice == "spin":
@@ -41,6 +43,8 @@ def show(choice):
 
 
 def example(choice):
+    if choice == "ink":
+        return [([[0.08, 0.35], [0.4, 0.55]], 2.2), ([[0.3, 0.8], [0.62, 0.7]], 2.2), ([[0.55, 0.25], [0.92, 0.3]], 2.2), (ring(0.2, 0.68, 0.06), 1, True, RED), (ring(0.72, 0.52, 0.06), 1, True, RED), (ring(0.45, 0.2, 0.06), 1, True, RED)]
     if choice == "ball":
         return wind(0.7, 0.3) + [(ring(0.42, 0.5, 0.13), 1, True, None), wave(0.62, RED, 0.07, 0.58), wave(0.38, BLUE, 0.07, 0.58)]
     if choice == "pipe":

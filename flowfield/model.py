@@ -18,6 +18,7 @@ VIEWS = {
     "pressure": View(say("pressure", "압력"), say("Pressure, against its mean", "평균보다 센 압력인가"), say("low", "낮음"), say("mean", "평균"), say("high", "높음"), False, glyphs.show("pressure")),
     "density": View(say("density", "밀도"), say("Density, against the beginning", "처음보다 빽빽한가"), say("thin", "옅음"), say("the same", "그대로"), say("dense", "짙음"), False, glyphs.show("density")),
     "lopsided": View(say("shape", "찌그러짐"), say("How far the heat is from round", "열이 찌그러진 정도"), say("round", "둥긂"), "", say("stretched", "길쭉함"), True, glyphs.show("lopsided")),
+    "grains": View(say("grains", "입자"), say("How much of a place is grains", "입자가 차지한 정도"), say("none", "없음"), "", say("crowded", "빽빽함"), True, glyphs.show("grains")),
     "trade": View(say("trade", "주고받기"), say("Motion and heat trade", "운동과 열의 주고받기"), say("heat to motion", "열 → 운동"), say("none", "없음"), say("motion to heat", "운동 → 열"), False, glyphs.show("trade"))}
 EXAMPLES = {
     "ball": Example(say("ball", "공"), "wind 1 0\nwall circle at 25% 51% size 0.8\nheat 2\ntau 0.004\n", glyphs.example("ball")),
@@ -27,6 +28,7 @@ EXAMPLES = {
     "layers": Example(say("layers", "스치기"), "start layers\nheat 2\ntau 0.004\n", glyphs.example("layers")),
     "random": Example(say("random", "마구"), "start random\nheat 2\ntau 0.004\n", glyphs.example("random")),
     "vortices": Example(say("swirls", "소용돌이"), "u = sin(x) * cos(y) + 0.1 * sin(2*y)\nv = -cos(x) * sin(y)\nheat 2\ntau 0.004\n", glyphs.example("vortices")),
+    "ink": Example(say("ink", "잉크"), "wind 0.5 0\nwall where abs(y - pi) > 1.7 - 1.0 * exp(-(x - 2.5)^2 / 0.3)\ngrains 110 rod size 0.5 0.04 density 1.4\ngrains 2% ball size 0.12 density 2.2\nheat 2\ntau 0.02\n", glyphs.example("ink")),
     "own": Example(say("mine", "내 것"), "", glyphs.example("own"))}
 TOOLS = {**Simulator.TOOLS, "flow": Tool(say("push", "밀기")), "heat": Tool(say("heat", "데우기"))}
 TOOLS["erase"] = TOOLS.pop("erase")             # the last
@@ -53,7 +55,7 @@ class ProgramSettings:
     bath: bool = of(Settings, "bath", more=True, label=say("Heat held from outside", "열을 밖에서 붙들기"))
     cut: bool = of(Settings, "cut", more=True, label="D")
     power: float = of(Settings, "power", more=True, label=say("Power", "구동"))
-    graph: str = param("energy", choices=("energy", "information"), names=[say("energy", "에너지"), say("information", "정보량")], more=True, label=say("Graph", "그래프"), help="What is drawn against time")
+    graph: str = param("energy", choices=("energy", "information", "grains"), names=[say("energy", "에너지"), say("information", "정보량"), say("rods in line", "막대의 정렬")], more=True, label=say("Graph", "그래프"), help="What is drawn against time")
     start: str = of(Settings, "start", more=True, label=say("Start", "처음 속도"))
     seed: int = of(Settings, "seed", more=True, label=say("Seed", "난수"))
     close: float = of(Settings, "close", more=True, log=True, label=say("Closeness of D", "D 의 정밀도"))
@@ -121,6 +123,10 @@ class Flowfield(Simulator):
         _fluid, _at = state.fluid, _cut(state.fluid)
         return _fluid.fields()[0][:2][_at], None if _fluid.solid is None else _fluid.solid[_at]
 
+    def outlines(self, state, settings):
+        _g = state.fluid.grains
+        return None if _g is None else _g.lines(SIDE / 2)
+
     def drawn(self, tool, a, b, settings):
         _n = lambda *_v: " ".join(f"{_x:.2f}" for _x in _v)     # noqa: E731
         _far = float(np.hypot(*(b - a)))
@@ -148,7 +154,9 @@ def plane(fluid, show, fields=None, finer=1):
     _d, _at = fluid.settings.dimensions, _cut(fluid)
     _u, _L, _t = fields or fluid.fields()
     _u, _L, _t = _u[_at], _L[_at], None if _t is None else _t[_at]
-    if show == "speed":
+    if show == "grains":
+        _p = np.zeros(_u[0].shape) if fluid.grains is None else fluid.grains.share(fluid.settings.grid)[_at]
+    elif show == "speed":
         _p = np.sqrt((_u**2).sum(0))
     elif show == "pressure":
         _p = fluid.pressure()
@@ -183,6 +191,8 @@ def curves(rows, graph="energy"):
     _of = {_k: np.array([_r[_k] for _r in rows]) for _k in ("motion", "warmth", "information")}
     if graph == "information":
         return [(_t, _of["information"] - _of["information"][0], say("Information made", "늘어난 정보량"))]
+    if graph == "grains":
+        return [(_t, np.array([_r.get("aligned", 0.0) for _r in rows]), say("Rods in line (1: all one way)", "막대의 정렬 (1: 모두 한쪽)"))]
     _gained = _of["warmth"] - _of["warmth"][0]
     return [(_t, _of["motion"], say("Motion", "운동")), (_t, _gained, say("Heat gained", "늘어난 열")), (_t, _of["motion"] + _gained, say("Both", "둘의 합"))]
 
@@ -192,4 +202,6 @@ def report(rows):
     _gained = _b["warmth"] - _a["warmth"]
     _line = say(f"t = {_b['time']:.3g}   motion {_b['motion']:.4g}   heat {_gained:+.4g}   from outside {_b['motion'] + _gained - _a['motion']:+.2g}",
                 f"t = {_b['time']:.3g}   운동 {_b['motion']:.4g}   열 {_gained:+.4g}   밖에서 온 것 {_b['motion'] + _gained - _a['motion']:+.2g}")
+    if "carried" in _b:
+        _line += say(f"   grains carry {_b['carried']:.3g}", f"   입자의 운동 {_b['carried']:.3g}") + (say(f", rods in line {_b['aligned']:.2f}", f", 막대의 정렬 {_b['aligned']:.2f}") if _b["aligned"] else "")
     return _line + (say("   Theta is no variance at", "   Θ 가 분산이 아닌 자리") + f" {100 * _b['broken']:.2g} %" if _b["broken"] else "")

@@ -5,6 +5,7 @@ import os
 import numpy as np
 from m00nny_utils.util.params import param
 
+from .grains import TOUCH, Grains
 from .native import native
 from .scene import SIDE
 
@@ -44,7 +45,9 @@ class Fluid:
         self._threads = threads or min(workers(), max(1, settings.grid**settings.dimensions // 8192))
         self._shape = (settings.grid,) * settings.dimensions
         self.places = np.meshgrid(*(np.arange(settings.grid) * SIDE / settings.grid,) * settings.dimensions, indexing="ij")
+        self.grains = None
         self._make()
+        self._sow()
         if scene is not None:
             _heat = scene.heat(self.places) if theta is None else None
             if _heat is not None:
@@ -54,6 +57,19 @@ class Fluid:
                 if self.solid is not None:
                     u = u * (1 - self.solid)
         self.set(begin(settings) if u is None else u, theta)
+        if self.grains is not None:             # they begin with the fluid that they are in
+            self.grains.going = self.grains._of(self.grains._gather(self.fields()[0], self.grains.beads()).T) / self.grains.beads_of[:, None]
+
+    def _sow(self):
+        """The grains that the scene asks for; those that it asked for before stay as they are."""
+        _kinds = self.scene.grains if self.scene is not None else ()
+        if self.grains is None or self.grains.made != tuple(_kinds):
+            self.grains = Grains(_kinds, self.settings.dimensions, SIDE, self.solid, self.settings.seed) if _kinds else None
+
+    @property
+    def viscosity(self):
+        """What a slow, wide motion of the fluid meets: heat times tau."""
+        return self.settings.heat * self.settings.tau
 
     def _make(self):
         _s = self.settings
@@ -84,6 +100,7 @@ class Fluid:
         _before = self._flow
         self.settings, self.scene = settings, scene
         self._make()
+        self._sow()
         if type(_before) is type(self._flow):
             self._flow.carry(_before)
         else:                                   # from or to a gas
@@ -109,7 +126,16 @@ class Fluid:
     def advance(self, time, dt=None):
         """To `time`; dt: the longest step allowed, else what the fluid itself allows, asked again now and then."""
         while self.time < time - 1e-12:
-            if self.scene is not None and self.scene.moves():
+            if self.grains is not None:
+                _u, _slope, _ = self.fields()
+                _fast = max(float(np.abs(_u).max()), float(np.abs(self.grains.going).max()), 1e-9)
+                _part = min(time - self.time, TOUCH * SIDE / self.settings.grid / _fast)
+                self.grains.advance(_part, _u, _slope, self.viscosity, self.solid, self.density() if self.settings.gas else None)
+                if self.scene.moves():
+                    self._hold()
+                self._flow.kick(np.ascontiguousarray(self.grains.gave(self.settings.grid)).ravel())
+                self._go(self.time + _part, dt)
+            elif self.scene is not None and self.scene.moves():
                 self._hold()                    # what moves is where it is now, and is moved again when it is half a place farther
                 _next = min(time, self.time + self._still)
                 self._go(_next, dt)
@@ -169,7 +195,8 @@ class Fluid:
         """Means over the box (motion |u|^2/2, warmth tr Theta/2, information log det Theta/2, exchange -Theta:grad u, strain
         S:S, spin w.w, broken) and the farthest values;
         turns: how often the operator in D was taken the last time. broken: the share of places where Theta is no variance any more."""
-        return {"time": self.time, **self._flow.measure()}
+        _more = {} if self.grains is None else {"carried": self.grains.motion(), "aligned": self.grains.aligned() or 0.0}
+        return {"time": self.time, **self._flow.measure(), **_more}
 
     def _full(self, theta):
         if not theta.size:

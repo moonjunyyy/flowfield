@@ -66,6 +66,7 @@ public:
     // [grid]..: rate; [dimensions][grid]..: velocity; [grid]..: heat, not a number where it is kept. rate null: nothing holds
     void hold(const double* rate, const double* velocity, const double* heat);
     void carry(const Flow& from);                           // begins with what is in another of the same grid; its heat becomes this one's
+    void kick(const double* momentum);                      // [dimensions][grid]..: given at once; what of it would press the fluid together, the pressure takes
     void step(double dt, int count);
     double longest_step();                                  // that is still stable and follows tau
     Measure measure();

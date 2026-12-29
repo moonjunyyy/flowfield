@@ -15,6 +15,8 @@ from m00nny_utils.simulator.scene import Item, SceneError, along
 from m00nny_utils.simulator.scene import Scene as Shapes
 from m00nny_utils.util.words import say
 
+from .grains import Kind
+
 SIDE = 2 * math.pi                              # of the box
 STIFF = 100.0                                   # the rate at which a wall holds the fluid
 BLOWN = 40.0                                    # and a wind, over the band it is blown in
@@ -25,9 +27,10 @@ STARTS = ("still", "layers", "random", "taylor-green")
 class Scene(Shapes):
     """items: wall, flow (held at a velocity), heat (held at a heat), wind."""
     LOW, SIDE, PERIODIC = 0.0, SIDE, True
-    SHAPED, FORMULAS, LINES = ("wall", "flow", "heat"), ("u", "v", "w", "heat"), "wind, start"
+    SHAPED, FORMULAS, LINES = ("wall", "flow", "heat"), ("u", "v", "w", "heat"), "wind, start, grains"
     WORDS = {"moving": 3, "sliding": 3, "turning": 1, "heat": 1}
     start = None
+    grains = ()
 
     # ── reading ──
 
@@ -52,7 +55,33 @@ class Scene(Shapes):
             if len(rest) != 1 or rest[0] not in STARTS:
                 raise SceneError(say("start is one of ", "start 다음은 이 중 하나입니다: ") + ", ".join(STARTS))
             self.start = rest[0]
-        return head in ("wind", "start")
+        elif head == "grains":
+            self.grains = (*self.grains, self._grains(rest))
+        return head in ("wind", "start", "grains")
+
+    def _grains(self, words):
+        """grains 200 ball size 0.1 density 2 | grains 3% rod size 0.6 0.04 shake 0.001 fall 0 -1"""
+        _how = say("grains 200 ball size 0.1 density 2, or grains 3% rod size 0.6 0.04", "grains 200 ball size 0.1 density 2, 또는 grains 3% rod size 0.6 0.04")
+        if len(words) < 4 or words[1] not in ("ball", "rod"):
+            raise SceneError(_how)
+        _given, _name = {}, None
+        for _w in words[2:]:
+            if _w in ("size", "density", "shake", "fall"):
+                _name = _w
+                _given[_name] = []
+            elif _name is None:
+                raise SceneError(_how)
+            else:
+                _given[_name].append(self._number(_w))
+        _part, _shape = words[0].endswith("%"), words[1]
+        _much = self._number(words[0][:-1] if _part else words[0])
+        if _much <= 0 or len(_given.get("size", ())) != (1 if _shape == "ball" else 2) or any(len(_v) != 1 for _n, _v in _given.items() if _n in ("density", "shake")):
+            raise SceneError(_how)
+        if min(_given["size"]) <= 0 or _given.get("density", [2])[0] <= 0 or _given.get("shake", [0])[0] < 0 or (_shape == "rod" and _given["size"][0] < 2 * _given["size"][1]):
+            raise SceneError(say("a size and a density are above 0, and a rod is at least twice as long as wide", "크기와 밀도는 0보다 크고, 막대의 길이는 굵기의 두 배 이상입니다"))
+        if _part and _much > 40:
+            raise SceneError(say("grains fill 40% at most", "입자는 40% 까지입니다"))
+        return Kind(_shape, 0 if _part else round(_much), _much / 100 if _part else 0.0, tuple(_given["size"]), _given.get("density", [2.0])[0], _given.get("shake", [0.0])[0], tuple(_given.get("fall", ())))
 
     # ── what it makes ──
 
@@ -64,7 +93,7 @@ class Scene(Shapes):
             for _i, _n in enumerate("uvw"[:_d]):
                 if _n in self.formulas:
                     _u[_i] = self.formulas[_n](places)
-        elif self.start != "still" and (self.start or not self.items):
+        elif self.start != "still" and (self.start or not (self.items or self.grains)):
             _u += usual(self.start)
         for _item in self.items:
             if _item.kind == "wind":

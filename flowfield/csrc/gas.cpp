@@ -290,6 +290,22 @@ void Gas::hold(const double* rate, const double* velocity, const double* heat, c
     std::copy(density, density + p.size, p.density.get());
 }
 
+void Gas::kick(const double* momentum)
+{
+    Parts& p = *own;
+    p.read(*this, p.y.get());
+    p.lines([&](long r)
+    {
+        double is[MOST_VALUES] = {};
+        for (int q = 0; q < p.n; q++)
+        {
+            for (int v = 0; v < values; v++) is[v] = p.line(v, r)[q];
+            for (int i = 0; i < p.d; i++) is[1 + i] += momentum[i * p.size + r * p.n + q] / is[0];
+            Parts::keep(*this, p.d, is, p.y.get() + r * p.n + q, p.size);
+        }
+    });
+}
+
 void Gas::get(double* density, double* u, double* gradient, double* theta)
 {
     Parts& p = *own;

@@ -1,8 +1,8 @@
 """A fluid as its mean velocity and its heat tensor, which trade with each other."""
 import m00nny_utils
 
-__version__ = "0.4.0"
-NEEDS = (1, 2)                                  # of m00nny_utils: as pyproject.toml asks for it
+__version__ = "0.5.0"
+NEEDS = (1, 3)                                  # of m00nny_utils: as pyproject.toml asks for it
 
 _has = getattr(m00nny_utils, "__version__", "1.0.0")
 if tuple(map(int, _has.split(".")[:2])) < NEEDS:        # before something new is asked for and fails with a word of Python's
