@@ -234,6 +234,10 @@ class FlowDeck(Deck):
     NAMES = {**{_g: _g for _g in GASES}, **{_m: _m for _m in DENSITY}}
     PLAIN = "solid"
     LOW, SIDE = 0.0, SIDE
+    ALSO = {"wind": "flow speed velocity stream 바람 유속 속도 흐름", "edge": "boundary wall open mirror inlet outlet pressure 경계 경계조건 벽 압력 입구 출구 유입 유출", "fluid": "gas air water density pressure 기체 공기 유체 밀도 압력",
+            "units": "length time um nm 단위 길이", "temperature": "heat hot cold 온도 열 뜨거운 차가운", "heater": "heat source hot 열원 히터 뜨거운", "move": "motion speed oscillate 움직이기 이동 진동", "turn": "rotate spin propeller turbine 회전 터빈 날개",
+            "grains": "particle rods cnt powder 입자 막대 알갱이", "begin": "initial start 초기 처음 조건", "mesh": "grid cells resolution order fine 격자 셀 해상도 차수", "run": "time until duration end 시간 끝", "model": "newton viscosity mach 모델 점성",
+            "action": "key flap slat button 플랩 키 버튼 동작 조작"}
     HELP = {
         "units": Help('units(length="‹µm›", time="‹ns›")', say("What the numbers of the script are in; it comes first.", "스크립트의 숫자가 무슨 단위인지. 맨 앞에 옵니다."), **{_k: ", ".join(_v) for _k, _v in SCALES.items()}),
         "size": Help("size(x=‹60›, y=‹60›)", say("The box, µm. What leaves on one side comes in on the other; one that is lower than long is a channel.", "계산할 크기, µm. 한쪽으로 나가면 반대쪽에서 들어오고, 길이보다 낮으면 위아래가 벽입니다."), x=say("µm, or (from, to)", "µm, 또는 (어디부터, 어디까지)"), y=say("µm, or (from, to)", "µm, 또는 (어디부터, 어디까지)"), z=say("µm; with it three-dimensional", "µm. 주면 3차원")),
@@ -514,6 +518,8 @@ class Settings:
     again: bool = program.again()
     tool: str = param("select", choices=tuple(TOOLS), names=[_t.name for _t in TOOLS.values()], tiles=True, glyph=lambda _c: TOOLS[_c].glyph or glyphs.standard(_c), group="bar", label=say("A drag", "끌면"),
                       help="What a drag on the picture puts there, as a line of the script")
+    colors: str = program.colors()
+    most: float = program.most()
     names: bool = param(True, group="result", label=say("Names", "이름"))
     cells: bool = param(False, group="result", label=say("The cells", "셀 보기"), help="Round the part of the gas that each cell has: they are of the same amount, whatever their shape")
     graph: str = param("energy", choices=("energy", "information", "grains", "sweep"), names=[say("energy", "에너지"), say("information", "정보량"), say("rods in line", "막대의 정렬"), say("against the sweep of the script", "sweep 에 따른 값")], group="result", label=say("Curve", "아래 곡선"), help="What is drawn against time")
@@ -564,7 +570,7 @@ class FlowProgram(FlowTree, Simulator):
     X_LABEL, Y_LABEL = Flowfield.X_LABEL, Flowfield.Y_LABEL
     EXAMPLES, VIEWS, TOOLS, GROUPS, FIRST, SCRIPT, PANEL = EXAMPLES, VIEWS, TOOLS, GROUPS, "ball", ".py", 0
     Settings, Scene = Settings, FlowDeck
-    LOOKS = Simulator.LOOKS | {"graph", "names", "cells"}
+    LOOKS = Simulator.LOOKS | {"graph", "names", "cells", "colors", "most"}
     SIZE = 1480, 960
     scene, TREE = None, True
     ending = 10.0                               # the end where the script gives none, in times of the equation
@@ -583,7 +589,7 @@ class FlowProgram(FlowTree, Simulator):
         if not scene.sizes:
             raise DeckError(say("nothing is written yet: size(x=.., y=..), region(..), wind(..)", "아직 적힌 것이 없습니다: size(x=.., y=..), region(..), wind(..)"))
         _until = scene.until * scene.per["time"] / scene.units.time if scene.until else self.ending
-        if before is None or before.deck.text != scene.text or before.deck.sweeps != scene.sweeps:        # another script is another run
+        if before is None or before.deck.rest != scene.rest or before.deck.sweeps != scene.sweeps:        # another script is another run
             _fluid = Fluid(scene.flow, scene=scene.scene)
             before = Shown(_fluid, [_fluid.measure()], scene)
         yield before, 0.0

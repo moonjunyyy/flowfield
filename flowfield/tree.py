@@ -41,7 +41,7 @@ class FlowTree:
             Branch("mesh", self.WORD_NAMES["mesh"], ("mesh",), True, note=lambda _s: _s.said(_s.side / _s.flow.grid, "length"), told=self._cells),
             Branch("model", self.WORD_NAMES["model"], ("model",), True, note=lambda _s: _s.flow.equation + (f", {_s.how.get('by', 'cells')}" if _s.flow.gas else "")),
             Branch("run", self.WORD_NAMES["run"], ("run",), True, note=lambda _s: _s.said(_s.until, "time") if _s.until else say("goes on", "계속")),
-            Branch("result", say("Results", "결과"), params=("show", "graph", "names", "cells"), told=self._numbers),
+            Branch("result", say("Results", "결과"), params=("show", "colors", "most", "graph", "names", "cells"), told=self._numbers),
             Branch("help", say("Words of the script", "스크립트에 쓰는 말"), text=self.GROUPS["words"][1])]
 
     def fields(self, word, scene):
