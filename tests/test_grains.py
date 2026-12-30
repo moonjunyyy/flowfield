@@ -112,11 +112,13 @@ def test_what_the_grains_get_the_fluid_loses(gas):
     fluid.grains.going[:] = 0
 
     def both():
+        if gas:                                 # what is in the cells, and not what is looked at of them
+            return fluid.measure()["along_x"] + (fluid.grains.mass * fluid.grains.going[:, 0]).sum() / SIDE**2
         rho = fluid.density()
         return (rho * fluid.fields()[0][0]).mean() + (fluid.grains.mass * fluid.grains.going[:, 0]).sum() / SIDE**2
     began = both()
     fluid.advance(3.0)
-    assert began == pytest.approx(1.0) and both() == pytest.approx(1.0, abs=1e-6)
+    assert began == pytest.approx(1.0, abs=1e-3) and both() == pytest.approx(began, abs=1e-6)
     heavy = fluid.grains.mass.sum() / SIDE**2
     assert fluid.fields()[0][0].mean() < 1 / (1 + 0.5 * heavy)
 

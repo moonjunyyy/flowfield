@@ -37,7 +37,7 @@ class Wing:
         self.r, self.v = solid*STIFF, vel
         return self.r+band, np.where(solid*STIFF >= band, vel, np.array([1.0, 0])[:, None, None]), np.where(solid*STIFF >= band, np.nan, heat), solid, solid*STIFF < band
 
-w = Wing(); s = Settings(grid=grid, equation=model, heat=heat, tau=tau, gas=True, inner=3, start="still")
+w = Wing(); s = Settings(grid=grid, equation=model, heat=heat, tau=tau, gas=True, inner=3, start="still", by="grid")
 f = Fluid(s, scene=w, threads=2); began = time.time(); rows = []; broken = far = 0
 t = 0.0
 while t < 10-1e-9:

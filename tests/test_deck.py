@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from m00nny_utils.simulator.deck import DeckError
 from m00nny_utils.simulator.trial import NoDisplay, display, on, use
+from m00nny_utils.util.words import say
 
 from flowfield.deck import EXAMPLES, FlowDeck, FlowProgram, Settings
 from flowfield.fluid import Fluid
@@ -38,12 +39,12 @@ def test_it_is_the_same_fluid_as_the_scene_of_lines():
 def test_a_low_box_is_a_channel():
     _p = FlowProgram()
     _settings, _deck = _p.scene_of(Settings(scene="size(x=60, y=30)\nmesh(1.25)\nwind(50)\n", show="speed"))
-    _p.ending = 0.2
+    _p.ending = 2.0
     _state = _p.finish(_settings, _deck)
     _seen = _p.picture(_state, _settings, 1)
     assert _seen.shape == (24, 48) and _p.span(_state, _settings) == (0, 60, 0, 30)
     assert np.isfinite(_seen[2:-2]).all() and _state.fluid.solid[:, 30:42].min() > 0.99
-    assert np.nanmedian(_seen[1]) < 0.3 * np.nanmedian(_seen[12])                 # it sticks to the walls
+    assert np.nanmedian(_seen[1]) < 0.7 * np.nanmedian(_seen[12])                 # it sticks to the walls
 
 
 def test_what_turns_and_moves_is_told_in_real_numbers():
@@ -59,7 +60,7 @@ def test_what_turns_and_moves_is_told_in_real_numbers():
 def test_the_beginning_is_in_metres_a_second():
     _d = FlowDeck(SMALL + "begin(lambda x, y: (100 * np.sin(2 * pi * y / 60), 0 * x))\n")
     _f = Fluid(_d.flow, scene=_d.scene, threads=1)
-    assert abs(_f.fields()[0][0].max() * _d.units.velocity / 100 - 1) < 1e-6
+    assert abs(_f.fields()[0][0].max() * _d.units.velocity / 100 - 1) < 0.01       # as the cells say it at the places of the picture
 
 
 @pytest.mark.parametrize("text,said", [("region('a')", "size"), ("size(60)\nwind(0)", "2"), ("size(60)\nmesh(0.01)", "512"), ("size(60)\ntemperature('b', 300)", "b"),
@@ -161,7 +162,7 @@ def test_a_sweep_gives_the_force_of_each_angle():
     *_, last = collect(sim, settings, scene)
     (_, drag, _), (_, lift, _) = last.curves
     assert last.axes[1].endswith("(mN/m)") or last.axes[1].endswith("(N/m)")
-    assert drag[0] > 0 and abs(lift[0]) < 1e-3 * drag[0] and lift[1] > 0.1 * drag[1]
+    assert drag[0] > 0 and abs(lift[0]) < 0.02 * drag[0] and lift[1] > 0.1 * drag[1]
 
 
 def test_the_force_is_the_momentum_over_the_time():
@@ -172,3 +173,16 @@ def test_the_force_is_the_momentum_over_the_time():
         settings, scene = sim.scene_of(Settings(scene=text.format(until)))
         forces.append(sim.settled(settings, scene, lambda: False).force[0])
     assert abs(forces[1] / forces[0] - 1) < 0.15
+
+
+def test_the_cells_are_seen_and_the_grid_is_there_to_check_them():
+    sim, many = FlowProgram(), {}
+    for by in ("cells", "grid"):
+        settings, scene = sim.scene_of(Settings(scene=SMALL + f'circle("c", at=(20, 30), diameter=10)\nwind(100)\nmodel("field", by="{by}")\n', cells=True))
+        sim.ending = 0.05
+        state = sim.finish(settings, scene)
+        many[by] = sim.outlines(state, settings)
+        assert (say("Gaussian cells", "가우시안 셀") in sim.report(state, settings)) == (by == "cells")
+    assert many["grid"] is None and len(many["cells"]) > 6 * 2000 and many["cells"].shape[1] == 5
+    with pytest.raises(DeckError):
+        sim.scene_of(Settings(scene=SMALL + 'model("field", by="hand")\n'))

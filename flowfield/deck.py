@@ -103,7 +103,7 @@ GROUPS = {
         'temperature("wire", 600)\nheater("spot", 900, x=(10, 14), y=(28, 32))\n' + say("K, of a solid, or of a place that the fluid passes.", "K. 물체의 온도, 또는 유체가 지나가는 데우는 자리."),
         'grains(120, silica, diameter=1.2)\ngrains("2%", cnt, diameter=0.5, length=5)\ngrains(50, 2500, diameter=2)\n' + say("Balls, or rods where they have a length: how many or what part, of what (or its density, kg/m³), µm. ", "공, length 를 주면 막대. 개수나 채운 비율, 재료(또는 밀도 kg/m³), µm. ") + ", ".join(DENSITY),
         'begin("random")\nbegin(lambda x, y: (100*np.sin(2*pi*y/60), 0*x))\n' + say("The velocity at the beginning: still, layers, random, taylor-green, or m/s at each place.", "처음 속도: still, layers, random, taylor-green, 또는 자리마다의 m/s."),
-        'mesh(0.5)\nrun(until=500)\n' + say("The cell, µm; the end, ns.", "칸의 크기 µm, 끝 시각 ns."),
+        'mesh(0.5)\nrun(until=500)\n' + say("How wide a cell is, µm; the end, ns.", "셀 하나의 폭 µm, 끝 시각 ns."),
         'model("field", order=2, compressible=True)\n' + say('The equation: "field" or "newton" (Navier-Stokes); order 2, 3, 4; inner: directions of heat within a molecule, those of the gas where not said.', '방정식: "field" 또는 "newton"(나비에-스토크스). order 2, 3, 4. inner: 분자 안의 열 방향 수, 적지 않으면 그 기체의 값.'),
         say("The rest is Python: for, if, def, np, math.", "나머지는 파이썬 그대로: for, if, def, np, math."))))}
 
@@ -178,10 +178,10 @@ class Built(Scene):
             _v[1] += (_vy + _w * (_x - _hx - _dx)) / self.ell
         return _v
 
-    def holds(self, places, heat, time=0.0):
+    def holds(self, places, heat, time=0.0, walls=True):
         for _m in self.motions.values():
             _m.step(time)
-        return super().holds(places, heat, time)
+        return super().holds(places, heat, time, walls)
 
     def moves(self):
         return super().moves() or bool(self.motions)
@@ -228,9 +228,9 @@ class FlowDeck(Deck):
         "turn": Help('turn("‹blade›", ‹3.5›)', say("Goes on turning, from the beginning.", "처음부터 계속 돕니다."), name=say("which", "무엇을"), turns=say("turns in a µs, against the clock", "µs 에 몇 바퀴, 반시계 방향")),
         "grains": Help("grains(‹120›, ‹silica›, diameter=‹1.2›)", say("Balls that the fluid carries; with a length, rods.", "유체가 나르는 공. length 를 주면 막대."), how_many=say('how many, or "2%" of the room', '개수, 또는 채운 비율 "2%"'), material=say("what they are of, or kg/m³", "재료, 또는 kg/m³"), diameter="µm", length=say("µm, of a rod", "µm, 막대일 때"), density="kg/m³"),
         "begin": Help('begin("‹still›")', say("How it moves at the beginning.", "처음의 속도."), start=say('"still", "layers", "random", "taylor-green", or a function of x, y in m/s', '"still", "layers", "random", "taylor-green", 또는 x, y 의 함수 (m/s)')),
-        "mesh": Help("mesh(‹0.5›)", say("The largest cell.", "칸의 크기."), step="µm"),
+        "mesh": Help("mesh(‹0.5›)", say("How wide a cell is where all have the same room.", "모두 같은 자리를 차지할 때 셀 하나의 폭."), step="µm"),
         "run": Help("run(until=‹500›)", say("When it ends.", "언제 끝낼지."), until="ns"),
-        "model": Help('model("‹field›", order=‹2›)', say("The equation.", "방정식."), equation=say('"field", or "newton" for Navier-Stokes', '"field", 또는 나비에-스토크스 "newton"'), order="2, 3, 4", compressible=say("whether the density moves", "밀도가 움직이는지"), inner=say("directions of heat within a molecule", "분자 안의 열 방향 수"), bath=say("heat is held from outside", "열을 밖에서 붙들지")),
+        "model": Help('model("‹field›", order=‹2›)', say("The equation.", "방정식."), equation=say('"field", or "newton" for Navier-Stokes', '"field", 또는 나비에-스토크스 "newton"'), order="2, 3, 4", compressible=say("whether the density moves", "밀도가 움직이는지"), inner=say("directions of heat within a molecule", "분자 안의 열 방향 수"), bath=say("heat is held from outside", "열을 밖에서 붙들지"), by=say('"cells": Gaussian cells that go with the gas; "grid": to check them by', '"cells": 기체와 함께 가는 가우시안 셀. "grid": 검산용 격자')),
         "action": Help('action("‹flap›", key="‹f›", turn=‹-30›, about=(‹53.5›, ‹49.5›), over=‹80›)', say("Moves a part at a key, and back at the next press.", "키를 누르면 부품이 움직이고, 다시 누르면 돌아옵니다."), name=say("what its button is called; the part too, where none is said", "단추에 적힐 이름. part 를 안 적으면 움직일 영역의 이름"),
                        part=say("a region, or [several]", "움직일 영역, 또는 [여럿]"), key=say("one letter", "글자 하나"), turn=say("degrees, against the clock; or a function of ns", "도, 반시계 방향. ns 의 함수도 됩니다"), move=say("(dx, dy) in µm; or a function of ns", "(dx, dy) µm. ns 의 함수도 됩니다"), over=say("ns that it takes", "걸리는 시간, ns"),
                        about=say("(x, y) of the hinge, µm; left out: its middle", "경첩의 (x, y), µm. 빼면 가운데"), at=say("ns, when it begins by itself", "저절로 시작하는 때, ns")),
@@ -330,10 +330,12 @@ class FlowDeck(Deck):
             raise DeckError(say("the end is above 0 ns", "끝 시각은 0 ns 보다 뒤입니다"))
         self.until = float(until)
 
-    def model(self, equation="field", order=2, compressible=True, inner=None, bath=False, power=0.0, seed=1):
+    def model(self, equation="field", order=2, compressible=True, inner=None, bath=False, power=0.0, seed=1, by="cells"):
+        if by not in ("cells", "grid"):
+            raise DeckError(say('by is "cells" (Gaussian cells) or "grid"', 'by 는 "cells"(가우시안 셀) 또는 "grid"(격자) 입니다'))
         if equation not in ("field", "newton") or order not in (2, 3, 4) or (inner is not None and inner not in range(6)):
             raise DeckError(say('as in: model("field", order=3); "newton" is Navier-Stokes, order is 2, 3 or 4, inner 0 .. 5', '이렇게 씁니다: model("field", order=3). "newton" 은 나비에-스토크스, order 는 2, 3, 4, inner 는 0 .. 5'))
-        self.how = {"equation": equation, "order": order, "gas": bool(compressible), **({} if inner is None else {"inner": inner}), "bath": bool(bath), "power": float(power), "seed": int(seed)}
+        self.how = {"equation": equation, "order": order, "gas": bool(compressible), **({} if inner is None else {"inner": inner}), "bath": bool(bath), "power": float(power), "seed": int(seed), "by": by}
 
     # ── what it means ──
 
@@ -352,7 +354,7 @@ class FlowDeck(Deck):
         _gas = GASES[self.gas]
         _speed = math.sqrt(_gas.constant * self.at_kelvin / HEAT)
         _diffusion = _gas.viscous(self.at_kelvin, self.atmospheres) / (self.ell * 1e-6 * _speed)
-        _usual, _most = (128, 512) if "z" not in _long else (64, 128)
+        _usual, _most = (128, 512) if "z" not in _long else (48 if self.how.get("by", "cells") == "cells" else 64, 128)
         _wanted = _side / self.step if self.step else _usual
         _grid = next((_g for _g in GRIDS if _g >= _wanted - 1e-6), None)
         if _grid is None or _grid > _most:
@@ -411,6 +413,7 @@ class Settings:
     tool: str = param("select", choices=tuple(TOOLS), names=[_t.name for _t in TOOLS.values()], tiles=True, glyph=lambda _c: TOOLS[_c].glyph or glyphs.standard(_c), group="bar", label=say("A drag", "끌면"),
                       help="What a drag on the picture puts there, as a line of the script")
     names: bool = param(True, group="result", label=say("Names", "이름"))
+    cells: bool = param(False, group="result", label=say("The cells", "셀 보기"), help="A ring for each Gaussian cell, half its width")
     graph: str = param("energy", choices=("energy", "information", "grains", "sweep"), names=[say("energy", "에너지"), say("information", "정보량"), say("rods in line", "막대의 정렬"), say("against the sweep of the script", "sweep 에 따른 값")], group="result", label=say("Curve", "아래 곡선"), help="What is drawn against time")
 
 
@@ -418,6 +421,18 @@ class Settings:
 class Shown(Story):
     deck: FlowDeck
     force: object = None                        # N for each m of depth (N in three dimensions), the mean of the second half; of a sweep
+
+
+def rings(fluid, sides=6):
+    """[n][5]: a ring round the middle of each cell, half its width; in three dimensions of those that lie near the plane that is shown."""
+    _x, _w, _ = fluid.where()
+    if len(_x) == 3:
+        _near = np.abs(_x[2] - SIDE / 2) < 0.5 * _w
+        _x, _w = _x[:, _near], _w[_near]
+    _a = np.arange(sides + 1) * 2 * np.pi / sides
+    _p = np.stack([_x[0] + 0.5 * _w * np.cos(_a)[:, None], _x[1] + 0.5 * _w * np.sin(_a)[:, None]], -1)
+    _p = np.concatenate([_p[:-1], _p[1:]], -1).reshape(-1, 4)
+    return np.concatenate([_p, np.full((len(_p), 1), 0.45)], -1)
 
 
 class Probe:
@@ -453,7 +468,7 @@ class FlowProgram(Simulator):
     X_LABEL, Y_LABEL = Flowfield.X_LABEL, Flowfield.Y_LABEL
     EXAMPLES, VIEWS, TOOLS, GROUPS, FIRST, SCRIPT, PANEL = EXAMPLES, VIEWS, TOOLS, GROUPS, "ball", ".py", 520
     Settings, Scene = Settings, FlowDeck
-    LOOKS = Simulator.LOOKS | {"graph", "names"}
+    LOOKS = Simulator.LOOKS | {"graph", "names", "cells"}
     SIZE = 1480, 960
     ending = 10.0                               # the end where the script gives none, in times of the equation
 
@@ -554,8 +569,8 @@ class FlowProgram(Simulator):
         return self._um(segments, state.deck)
 
     def outlines(self, state, settings):
-        _lines = self.old.outlines(state, settings)
-        return None if _lines is None else self._um(_lines, state.deck)
+        _lines = [_l for _l in (self.old.outlines(state, settings), rings(state.fluid) if settings.cells and state.fluid.cells else None) if _l is not None]
+        return self._um(np.concatenate(_lines), state.deck) if _lines else None
 
     def labels(self, state, settings):
         if state is None or not settings.names:
@@ -576,8 +591,10 @@ class FlowProgram(Simulator):
     def report(self, state, settings):
         _d, _u = state.deck, state.deck.units
         _fast = float(np.sqrt((state.fluid.fields()[0] ** 2).sum(0)).max()) * _u.velocity
-        _line = say(f"{said(state.time * _u.time, 's')}. {_u.gas.name} {_d.at_kelvin:g} K, {_d.flow.grid} cells of {_d.side / _d.flow.grid:.3g} µm along a side. Fastest {_fast:.3g} m/s.",
-                    f"{said(state.time * _u.time, 's')}. {_u.gas.name} {_d.at_kelvin:g} K, 한 변에 {_d.flow.grid}칸, 한 칸 {_d.side / _d.flow.grid:.3g} µm. 가장 빠른 곳 {_fast:.3g} m/s.")
+        _wide = f"{_d.side / _d.flow.grid:.3g} µm"
+        _of = say(f"{len(state.fluid.where()[1])} Gaussian cells of {_wide}", f"가우시안 셀 {len(state.fluid.where()[1])}개, 폭 {_wide}") if state.fluid.cells else say(f"{_d.flow.grid} places of {_wide} along a side", f"한 변에 {_d.flow.grid}칸, 한 칸 {_wide}")
+        _line = say(f"{said(state.time * _u.time, 's')}. {_u.gas.name} {_d.at_kelvin:g} K, {_of}. Fastest {_fast:.3g} m/s.",
+                    f"{said(state.time * _u.time, 's')}. {_u.gas.name} {_d.at_kelvin:g} K, {_of}. 가장 빠른 곳 {_fast:.3g} m/s.")
         _broken = state.rows[-1]["broken"]
         return _line + (say(f" Theta is no variance at {100 * _broken:.2g} % of the places", f" Θ 가 분산이 아닌 자리 {100 * _broken:.2g} %") if _broken else "")
 

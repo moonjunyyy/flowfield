@@ -16,9 +16,10 @@ PAIRS = {2: ((0, 0), (1, 1), (0, 1)), 3: ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2)
 @dataclasses.dataclass
 class Settings:
     dimensions: int = param(2, choices=(2, 3), help="Of the box and of the velocities")
-    grid: int = param(128, choices=(16, 24, 32, 40, 48, 64, 72, 80, 96, 120, 128, 160, 192, 256, 384, 512), help="Places along a side of the box, 2 pi long")
+    grid: int = param(128, choices=(16, 24, 32, 40, 48, 64, 72, 80, 96, 120, 128, 160, 192, 256, 384, 512), help="Cells along a side of the box, 2 pi long, where all have the same room; and the places at which the fluid is looked at")
     equation: str = param("field", choices=("field", "newton"), help="field: velocity and heat tensor; newton: Navier-Stokes of the viscosity heat * tau")
     gas: bool = param(True, help="The density moves: each place keeps an amount of the fluid, and that amount presses as density * Theta and carries sound; without it the density is kept at 1")
+    by: str = param("cells", choices=("cells", "grid"), help="cells: the gas as Gaussians of a fixed number, which go with it and are laid anew every step; grid: what goes over the faces of places that stand still")
     inner: int = param(0, choices=(0, 1, 2, 3, 4, 5), help="Directions of heat within a molecule; sound runs at sqrt((1 + 2 / (dimensions + inner)) heat), air has 5 in all")
     order: int = param(2, choices=(2, 3, 4), help="The last cumulant of the velocities that is followed: 2 Theta, 3 the flow of heat too, 4 one more; D stands for what is beyond")
     start: str = param("layers", choices=("layers", "random", "taylor-green", "still"), help="The velocity at the beginning; its mean square is 1")
@@ -67,20 +68,77 @@ class Fluid:
             self.grains = Grains(_kinds, self.settings.dimensions, SIDE, self.solid, self.settings.seed) if _kinds else None
 
     @property
+    def cells(self):
+        """Whether it is made of Gaussian cells."""
+        return self.settings.gas and self.settings.by == "cells"
+
+    @property
     def viscosity(self):
         """What a slow, wide motion of the fluid meets: heat times tau."""
         return self.settings.heat * self.settings.tau
 
-    def _make(self):
+    def _make(self, lay=True):
+        """lay: about what is solid; else it carries on with the cells of the one before."""
         _s = self.settings
         if _s.gas:
-            self._flow = native.Gas(_s.dimensions, _s.grid, _s.order, _s.tau, _s.heat, _s.power, 2.5, _s.close, _s.bath, _s.cut, _s.equation == "newton", _s.inner, self._threads)
+            self._flow = (native.Cells if self.cells else native.Gas)(_s.dimensions, _s.grid, _s.order, _s.tau, _s.heat, _s.power, 2.5, _s.close, _s.bath, _s.cut, _s.equation == "newton", _s.inner, self._threads)
         else:
             self._flow = native.Flow(_s.dimensions, _s.grid, _s.order, _s.tau, _s.heat, _s.power, 2.5, _s.close, _s.bath, _s.cut, _s.equation == "newton", self._threads)
-        self._hold()
+        if self.cells and lay:
+            self._lay()
+        if lay or not self.cells:
+            self._hold()
+
+    def _lay(self):
+        """Lays the cells about what is solid, and finds of which body each of those within is."""
+        _d, _items = self.settings.dimensions, [_i for _i in self.scene.items if _i.kind == "wall"] if self.scene is not None else []
+        self._bodies = []
+        if not _items:
+            return
+        _fine = max(1, min(4 if _d == 2 else 2, (1536 if _d == 2 else 160) // self.settings.grid))
+        _many = self.settings.grid * _fine
+        _places, _solid = np.meshgrid(*(np.arange(_many) * SIDE / _many,) * _d, indexing="ij"), np.zeros((_many,) * _d, bool)
+        for _item in _items:
+            _solid |= self.scene._inside(_item, list(_places), self.time)
+        self._flow.arrange(_solid.astype(np.float64).ravel(), _fine)
+        _at = [_a.reshape(-1, *(1,) * (_d - 1)) for _a in self.where()[2]]
+        _place = tuple(np.rint(_a.ravel() / SIDE * self.settings.grid).astype(int) % self.settings.grid for _a in _at)
+        # of which it is; where they left it by a hair, of that which has the most of the place
+        _in = [self.scene._inside(_item, list(_at), self.time).ravel() + 0.5 * self.scene.share(_item, self.places, self.time)[_place] for _item in _items]
+        _of = np.argmax(_in, 0)
+        self._bodies = [(_item, np.flatnonzero(_of == _k)) for _k, _item in enumerate(_items)]
+
+    def where(self):
+        """The middles of the cells [d][each] and their widths [each], and the middles of those that fill what is solid."""
+        _x, _w, _s = (np.frombuffer(_a) for _a in self._flow.places())
+        return _x.reshape(-1, self.settings.dimensions).T, _w, _s.reshape(-1, self.settings.dimensions).T
+
+    def _go_with(self):
+        """What the cells in each body do: how fast, how they turn, how warm it is held."""
+        _at = self.where()[2]
+        _d, _many = _at.shape
+        if not _many:
+            return
+        _v, _spin, _heat = np.zeros((_many, _d)), np.zeros((_many, 3)), np.full(_many, np.nan)
+        for _item, _mine in self._bodies:
+            if not len(_mine):
+                continue
+            _p = [_a[_mine].reshape(-1, *(1,) * (_d - 1)) for _a in _at]
+            _goes = lambda _q: self.scene._moved(_item, _q, self.time).reshape(_d, -1)      # noqa: B023, E731
+            _here = _goes(_p)
+            _v[_mine] = _here.T
+            _slope = np.zeros((3, 3, len(_mine)))
+            if _item.moves() or np.ptp(_here, -1).any():
+                for _a in range(_d):            # what is solid turns as one, so a difference is exact
+                    _slope[:_d, _a] = (_goes([_x + 0.01 * (_a == _b) for _b, _x in enumerate(_p)]) - _here) / 0.01
+            _spin[_mine] = 0.5 * np.stack([_slope[2, 1] - _slope[1, 2], _slope[0, 2] - _slope[2, 0], _slope[1, 0] - _slope[0, 1]], -1)
+            _heat[_mine] = _item.given.get("heat", np.nan)
+        self._flow.bodies(_v.ravel(), _spin.ravel(), _heat)
 
     def _hold(self):
         """Tells the flow what stands in it now."""
+        if self.cells:
+            self._go_with()
         _all = self.scene and self.scene.holds(self.places, self.settings.heat, self.time)
         if _all is None:
             self.solid = self._pull = None
@@ -90,6 +148,9 @@ class Fluid:
         _given, self._pull = [_rate, _velocity, _heat], (_rate, _velocity)
         if self.settings.gas:                   # a wall of a gas lets nothing through; a wind comes with the density 1
             _given = [np.where(_blown, _rate, _rate * SHUT), _velocity, _heat, np.where(_blown, 1.0, np.nan)]
+            if self.cells:                      # what is solid has its own; here is what the fluid passes
+                _pull, _wind, _warm, _, _blown = self.scene.holds(self.places, self.settings.heat, self.time, walls=False)
+                _given = [_pull, _wind, _warm, np.where(_blown, 1.0, np.nan)]
         self._flow.hold(*(np.ascontiguousarray(_a, np.float64).ravel() for _a in _given))
         self._still = 0.5 * SIDE / self.settings.grid / max(np.abs(_velocity).max(), 1e-9) if self.scene.moves() else np.inf
         self._still = min(self._still, getattr(self.scene, "quick", lambda _t: np.inf)(self.time))      # what only begins to move is slow yet
@@ -98,15 +159,23 @@ class Fluid:
         """Goes on from here with other settings, or with something else in the box; the grid stays."""
         if (settings.grid, settings.dimensions) != (self.settings.grid, self.settings.dimensions):
             raise ValueError("a fluid keeps its grid")
-        _before = self._flow
+        _before, _cells = self._flow, self.cells
+        _walls = lambda _s: [] if _s is None else [(_i.shape, _i.given) for _i in _s.items if _i.kind == "wall"]      # noqa: E731
+        _same = str(_walls(self.scene)) == str(_walls(scene)) and (scene is None or scene is self.scene or not scene.moves())
         self.settings, self.scene = settings, scene
-        self._make()
+        _stay = _cells and self.cells and _same
+        if _stay:                               # the bodies are those there were, of the lines of the new scene
+            _new = iter([] if scene is None else [_i for _i in scene.items if _i.kind == "wall"])
+            self._bodies = [(next(_new), _mine) for _, _mine in self._bodies]
+        self._make(lay=not _stay)
         self._sow()
-        if type(_before) is type(self._flow):
+        if type(_before) is type(self._flow) and (_stay or not _cells):
             self._flow.carry(_before)
-        else:                                   # from or to a gas
-            _u, _, _t = _before.get()[-3:]
-            self._set(None, _u, _t if len(_t) else None)
+            if _stay:
+                self._hold()
+        else:                                   # from or to a gas, or to cells that lie otherwise
+            _all = _before.get()
+            self._set(_all[0] if len(_all) == 4 and settings.gas else None, _all[-3], _all[-1] if len(_all[-1]) else None)
 
     def set(self, u, theta=None, density=None):
         """density: of a gas, else 1."""
@@ -116,7 +185,7 @@ class Fluid:
 
     def _set(self, density, u, theta):
         _density, _u, _theta = (None if _a is None else _a if isinstance(_a, bytearray) else np.ascontiguousarray(_a, np.float64).ravel() for _a in (density, u, theta))
-        _u, _theta = (np.frombuffer(_a) if isinstance(_a, bytearray) else _a for _a in (_u, _theta))
+        _density, _u, _theta = (np.frombuffer(_a) if isinstance(_a, bytearray) else _a for _a in (_density, _u, _theta))
         if self.settings.gas:
             self._flow.set(_density, _u, _theta)
         elif _density is not None:
@@ -161,6 +230,8 @@ class Fluid:
         """u, gradient, theta (None for newton)."""
         _d = self.settings.dimensions
         _u, _l, _t = (np.frombuffer(_a) for _a in self._flow.get()[-3:])
+        if self.cells and self.solid is not None:       # there are cells only near its surface
+            _u = np.where(self.solid.ravel() > 0.99, self._pull[1].reshape(_d, -1), _u.reshape(_d, -1))
         return _u.reshape(_d, *self._shape), _l.reshape(_d, _d, *self._shape), self._full(_t)
 
     def density(self):

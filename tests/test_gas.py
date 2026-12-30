@@ -30,7 +30,7 @@ def lumps(f, seed=1, size=0.3):
 @pytest.mark.parametrize("equation,inner,cut,order", [("field", 0, True, 2), ("field", 3, True, 2), ("field", 0, False, 2), ("newton", 2, True, 2), ("field", 0, True, 3),
                                                       ("field", 2, True, 4), ("field", 0, False, 3)])
 def test_what_is_kept(dimensions, grid, equation, inner, cut, order):
-    _f = Fluid(Settings(dimensions=dimensions, grid=grid, gas=True, equation=equation, inner=inner, cut=cut, tau=0.05, order=order), threads=3)
+    _f = Fluid(Settings(dimensions=dimensions, grid=grid, gas=True, by="grid", equation=equation, inner=inner, cut=cut, tau=0.05, order=order), threads=3)
     lumps(_f)
     _a, _i = total(_f), _f.measure()["information"]
     _f.advance(0.5)
@@ -43,7 +43,7 @@ def test_what_is_kept(dimensions, grid, equation, inner, cut, order):
 def test_the_threads_change_nothing(equation):
     _all = []
     for _threads in (1, 3):
-        _f = Fluid(Settings(dimensions=3, grid=16, gas=True, equation=equation), threads=_threads)
+        _f = Fluid(Settings(dimensions=3, grid=16, gas=True, by="grid", equation=equation), threads=_threads)
         lumps(_f)
         _f.advance(0.1)
         _all.append(_f.fields()[0])
@@ -55,7 +55,7 @@ def test_no_direction_is_another(axis, order):
     """The same gas with its axes changed round runs the same."""
     _runs = []
     for _turn in (0, axis):
-        _f = Fluid(Settings(dimensions=3, grid=16, gas=True, order=order), threads=2)
+        _f = Fluid(Settings(dimensions=3, grid=16, gas=True, by="grid", order=order), threads=2)
         lumps(_f)
         _u, _, _t = _f.fields()
         _move = lambda _a, _n: np.moveaxis(_a, list(range(_n, _n + 3)), [_n + (_i + _turn) % 3 for _i in range(3)])      # noqa: B023, E731
@@ -69,7 +69,7 @@ def test_no_direction_is_another(axis, order):
 @pytest.mark.parametrize("dimensions,inner,equation", [(2, 0, "field"), (2, 3, "field"), (3, 2, "field"), (2, 3, "newton")])
 def test_sound(dimensions, inner, equation):
     """A weak wave comes round at sqrt((1 + 2 / freedom) heat)."""
-    _s = Settings(dimensions=dimensions, grid=48 if dimensions == 3 else 96, gas=True, inner=inner, equation=equation, heat=1.0, tau=0.002)
+    _s = Settings(dimensions=dimensions, grid=48 if dimensions == 3 else 96, gas=True, by="grid", inner=inner, equation=equation, heat=1.0, tau=0.002)
     _f, _g, _e = Fluid(_s, threads=4), 1 + 2 / (dimensions + inner), 1e-3
     _w = _e * np.sin(_f.places[0])
     _t = np.eye(dimensions)[(...,) + (None,) * dimensions] * (1 + (_g - 1) * _w)
@@ -106,7 +106,7 @@ def riemann(x, left, right, g):
 @pytest.mark.parametrize("equation", ["field", "newton"])
 def test_a_shock(equation):
     """Sod's tube, of air in two dimensions, with tau short: the places of the shock, the contact and the fan."""
-    _f = Fluid(Settings(grid=384, gas=True, inner=3, equation=equation, heat=1.0, tau=0.001), threads=4)
+    _f = Fluid(Settings(grid=384, gas=True, by="grid", inner=3, equation=equation, heat=1.0, tau=0.001), threads=4)
     _x = _f.places[0]
     _dense = np.abs(_x - math.pi) < math.pi / 2
     _rho, _p = np.where(_dense, 1.0, 0.125), np.where(_dense, 1.0, 0.1)
@@ -123,7 +123,7 @@ def test_what_does_not_press_is_as_without_a_density(equation, tau, order):
     """A shear wave moves no mass: the gas and the fluid that keeps its density do the same."""
     _left = []
     for _gas in (False, True):
-        _f = Fluid(Settings(grid=64, gas=_gas, equation=equation, tau=tau, close=1e-6, order=order), threads=2)
+        _f = Fluid(Settings(grid=64, gas=_gas, by="grid", equation=equation, tau=tau, close=1e-6, order=order), threads=2)
         _y = 1e-3 * np.sin(2 * _f.places[0])
         _f.set(np.stack([0 * _y, _y]))
         _f.advance(1.0)
@@ -135,7 +135,7 @@ def test_a_slow_gas_keeps_its_density():
     """Layers that slide at a tenth of the speed of sound: as the fluid whose density is kept."""
     _u = []
     for _gas in (False, True):
-        _s = Settings(grid=96, gas=_gas, inner=3, equation="newton", heat=100 / 1.4, tau=0.02 * 1.4 / 100, bath=True)
+        _s = Settings(grid=96, gas=_gas, by="grid", inner=3, equation="newton", heat=100 / 1.4, tau=0.02 * 1.4 / 100, bath=True)
         _f = Fluid(_s, threads=4)
         _f.advance(1.0)
         _u.append(_f.fields()[0])
@@ -145,7 +145,7 @@ def test_a_slow_gas_keeps_its_density():
 def test_a_short_tau_is_navier_stokes():
     _u = []
     for _equation in ("field", "newton"):
-        _f = Fluid(Settings(grid=64, gas=True, inner=3, equation=_equation, heat=2.0, tau=0.01), threads=4)
+        _f = Fluid(Settings(grid=64, gas=True, by="grid", inner=3, equation=_equation, heat=2.0, tau=0.01), threads=4)
         lumps(_f, size=0.15)
         _f.advance(0.5)
         _u.append(_f.fields()[0])
@@ -154,7 +154,7 @@ def test_a_short_tau_is_navier_stokes():
 
 @pytest.mark.parametrize("equation", ["field", "newton"])
 def test_a_wall_makes_heat_of_what_it_takes(equation):
-    _f = Fluid(Settings(grid=48, gas=True, equation=equation, start="layers"), scene=Scene("start layers\nwall circle at 50% 30% size 1.2\n"), threads=2)
+    _f = Fluid(Settings(grid=48, gas=True, by="grid", equation=equation, start="layers"), scene=Scene("start layers\nwall circle at 50% 30% size 1.2\n"), threads=2)
     _a = total(_f)
     _f.push()
     _f.advance(0.5)
@@ -168,7 +168,7 @@ def test_follow_and_what_is_refused():
     _f = Fluid(Settings(grid=32, start="random", gas=False), threads=2)
     _f.advance(0.1)
     _u = _f.fields()[0]
-    _f.follow(dataclasses.replace(_f.settings, gas=True))
+    _f.follow(dataclasses.replace(_f.settings, gas=True, by="grid"))
     assert np.abs(_f.fields()[0] - _u).max() < 1e-12
     lumps(_f)
     _rho = _f.density().copy()
@@ -184,7 +184,7 @@ def test_follow_and_what_is_refused():
 @pytest.mark.parametrize("dimensions,grid,order", [(2, 32, 2), (2, 32, 4), (3, 16, 3)])
 def test_power(dimensions, grid, order):
     """The energy grows by the power, and nothing else that is kept by anything."""
-    _f = Fluid(Settings(dimensions=dimensions, grid=grid, gas=True, order=order, start="random", power=0.7, heat=2.0), threads=3)
+    _f = Fluid(Settings(dimensions=dimensions, grid=grid, gas=True, by="grid", order=order, start="random", power=0.7, heat=2.0), threads=3)
     _a = total(_f)
     _f.advance(0.5)
     assert np.abs(total(_f) - _a - np.array([0.0] * (1 + dimensions) + [0.35])).max() < 1e-11
@@ -195,7 +195,7 @@ def test_the_start_of_every_order_is_the_same_gas(order):
     """With a short tau the cumulants beyond Theta have nothing to say."""
     _u = []
     for _order in (2, order):
-        _f = Fluid(Settings(grid=64, gas=True, heat=2.0, tau=0.01, order=_order), threads=4)
+        _f = Fluid(Settings(grid=64, gas=True, by="grid", heat=2.0, tau=0.01, order=_order), threads=4)
         lumps(_f, size=0.15)
         _f.advance(0.5)
         _u.append(_f.fields()[0])
@@ -207,7 +207,7 @@ def test_the_start_of_every_order_is_the_same_gas(order):
 def test_a_wall_and_a_wind(order, dimensions, grid):
     """What a user does first: a ball that stands still and is blown at from the first moment."""
     _s = Scene("wind 1 0\nwall circle at 30% 51% size 1\n")
-    _f = Fluid(Settings(dimensions=dimensions, grid=grid, gas=True, order=order, heat=2.0, tau=0.004), scene=_s, threads=4)
+    _f = Fluid(Settings(dimensions=dimensions, grid=grid, gas=True, by="grid", order=order, heat=2.0, tau=0.004), scene=_s, threads=4)
     _f.advance(0.5)
     _m = _f.measure()
     assert _m["broken"] == 0 and 0.3 < _m["least_density"] < _m["most_density"] < 3 and _m["held_back"] < 0.02

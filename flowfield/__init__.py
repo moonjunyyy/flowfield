@@ -1,7 +1,7 @@
 """A fluid as its mean velocity and its heat tensor, which trade with each other."""
 import m00nny_utils
 
-__version__ = "0.9.1"
+__version__ = "0.10.0"
 NEEDS = (1, 8)                                  # of m00nny_utils: as pyproject.toml asks for it
 
 _has = getattr(m00nny_utils, "__version__", "1.0.0")

@@ -1,7 +1,9 @@
 #ifndef FLOWFIELD_DIAGONALS_H
 #define FLOWFIELD_DIAGONALS_H
 
+#include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 namespace flowfield {
@@ -46,6 +48,38 @@ std::vector<double> of_diagonals(std::vector<double> diagonal, std::vector<doubl
     for (int i = 0; i < m; i++)
         for (int k = 0; k < m; k++) out[k] += turn[k * m + i] * f(diagonal[i]) * turn[i];
     return out;
+}
+
+constexpr int MOST_DIRECTIONS = 150;
+
+/* f(B) v for a symmetric B that is never below 0, by Lanczos' way: the weights of the directions it made. direction(i): room for the i-th, the first is v,
+of the length 1; apply(in, out): B; product(a, b); each(act): act(from, to) over runs of the places; close: how near; turns: the most that were needed. */
+template <typename Direction, typename Apply, typename Product, typename Each, typename F>
+std::vector<double> through(Direction&& direction, Apply&& apply, Product&& product, Each&& each, F&& f, double close, int& turns)
+{
+    std::vector<double> diagonal, beside, weight;
+    for (int j = 0;; j++)
+    {
+        if (j == MOST_DIRECTIONS) throw std::runtime_error("D could not be taken: Theta is no variance any more, or the grid is too fine for it");
+        turns = std::max(turns, j + 1);
+        double *const now = direction(j), *const next = direction(j + 1), *const before = j ? direction(j - 1) : nullptr;
+        apply(now, next);
+        const double along = product(now, next), back = j ? beside.back() : 0;
+        each([&](long from, long to)
+        {
+#pragma GCC ivdep
+            for (long q = from; q < to; q++) next[q] -= along * now[q] + (before ? back * before[q] : 0);
+        });
+        diagonal.push_back(along);
+        const std::vector<double> better = of_diagonals(diagonal, beside, f);
+        double change = 0;
+        for (int i = 0; i <= j; i++) change += std::pow(better[i] - (i < static_cast<int>(weight.size()) ? weight[i] : 0), 2);
+        weight = better;
+        const double left = std::sqrt(product(next, next));
+        if (change <= close * close || left <= 1e-13 * std::abs(along)) return weight;
+        beside.push_back(left);
+        each([&](long from, long to) { for (long q = from; q < to; q++) next[q] /= left; });
+    }
 }
 
 } // namespace flowfield

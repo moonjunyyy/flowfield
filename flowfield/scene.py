@@ -109,13 +109,15 @@ class Scene(Shapes):
             raise SceneError(say("heat = ..: a heat is above 0 everywhere", "heat = ..: 열은 어디서나 0보다 커야 합니다"))
         return _h
 
-    def holds(self, places, heat, time=0.0):
-        """rate, velocity, heat (not a number where it is kept) what is solid (0 .. 1) and where a wind comes in, of the lines at this time; None: nothing."""
+    def holds(self, places, heat, time=0.0, walls=True):
+        """walls: those too, else only what the fluid passes. rate, velocity, heat (not a number where it is kept) what is solid (0 .. 1) and where a wind comes in, of the lines at this time; None: nothing."""
         if not self.items:
             return None
         _d, _shape = len(places), places[0].shape
         _rate, _velocity, _heat, _solid, _blown = np.zeros(_shape), np.zeros((_d, *_shape)), np.full(_shape, np.nan), np.zeros(_shape), np.zeros(_shape, bool)
         for _item in self.items:
+            if _item.kind == "wall" and not walls:
+                continue
             if _item.kind == "wind":
                 _v = along(_item.lead, _d)
                 _axis = int(np.argmax(np.abs(_v)))

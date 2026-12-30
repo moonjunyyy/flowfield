@@ -1,7 +1,7 @@
 #ifndef FLOWFIELD_GAS_H
 #define FLOWFIELD_GAS_H
 
-#include "flow.h"
+#include "state.h"
 
 namespace flowfield {
 
@@ -52,9 +52,10 @@ public:
     GasMeasure measure();
     void push(double* out);                                 // what the fluid has given to what holds it since the last time, [dimensions]; not to where the density is given
     int turns = 0;
-    const Law law;
-    const Ladder ladder;
-    const Moments moments;
+    const State state;
+    const Law& law;
+    const Ladder& ladder;
+    const Moments& moments;
     const int inner, pairs, values;                         // values: rho, u, Theta and the cumulants after it (newton: one heat), the inner heat
 
 private:

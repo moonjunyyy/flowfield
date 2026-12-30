@@ -1,5 +1,6 @@
 #include "device/python.h"
 #include "flow.h"
+#include "cells.h"
 #include "gas.h"
 #include "grains.h"
 
@@ -10,6 +11,7 @@ namespace {
 
 using namespace m00nny::device;
 using flowfield::Flow;
+using flowfield::Cells;
 using flowfield::Gas;
 using flowfield::Law;
 
@@ -18,6 +20,13 @@ struct FlowObject
     PyObject_HEAD
     Flow* flow;
     std::mutex* busy;                           // one call at a time: they share the flow's room
+};
+
+struct CellsObject
+{
+    PyObject_HEAD
+    Cells* gas;
+    std::mutex* busy;
 };
 
 struct GasObject
@@ -423,6 +432,215 @@ Gas_measure
     });
 }
 
+/* ── the cells: as a gas, and how they lie ── */
+
+PyObject*
+Cells_new
+(PyTypeObject *type, PyObject *args, PyObject *)
+{
+    Law law;
+    int bath, cut, newton, inner, threads;
+    if (!PyArg_ParseTuple(args, "iiidddddpppii", &law.dimensions, &law.grid, &law.order, &law.tau, &law.heat, &law.power, &law.reach, &law.close, &bath, &cut, &newton,
+                          &inner, &threads)) return NULL;
+    law.bath = bath, law.cut = cut, law.newton = newton;
+    return guarded([&]
+    {
+        auto gas = std::make_unique<Cells>(law, inner, threads);
+        auto* self = reinterpret_cast<CellsObject*>(type->tp_alloc(type, 0));
+        if (!self) throw PythonError();
+        self->busy = new std::mutex, self->gas = gas.release();
+        return reinterpret_cast<PyObject*>(self);
+    });
+}
+
+void
+Cells_dealloc
+(CellsObject *self)
+{
+    delete self->gas;
+    delete self->busy;
+    PyTypeObject* type = Py_TYPE(self);
+    type->tp_free(reinterpret_cast<PyObject*>(self));
+    Py_DECREF(type);
+}
+
+PyObject*
+Cells_set
+(CellsObject *self, PyObject *args)
+{
+    PyObject *density, *u, *theta;
+    if (!PyArg_ParseTuple(args, "OOO", &density, &u, &theta)) return NULL;
+    return guarded([&]
+    {
+        const Cells& gas = *self->gas;
+        const Given a(density, numbers(gas, 1)), b(u, numbers(gas, gas.law.dimensions)), c(theta, numbers(gas, gas.pairs));
+        alone(self, [&] { self->gas->set(a.data, b.data, c.data); });
+        Py_INCREF(Py_None);
+        return Py_None;
+    });
+}
+
+PyObject*
+Cells_hold
+(CellsObject *self, PyObject *args)
+{
+    PyObject *rate, *velocity, *heat, *density;
+    if (!PyArg_ParseTuple(args, "OOOO", &rate, &velocity, &heat, &density)) return NULL;
+    return guarded([&]
+    {
+        const Cells& gas = *self->gas;
+        const Given a(rate, numbers(gas, 1)), b(velocity, numbers(gas, gas.law.dimensions)), c(heat, numbers(gas, 1)), e(density, numbers(gas, 1));
+        if (a.data && !(b.data && c.data && e.data)) throw std::invalid_argument("what holds the gas has a velocity, a heat and a density");
+        alone(self, [&] { self->gas->hold(a.data, b.data, c.data, e.data); });
+        Py_INCREF(Py_None);
+        return Py_None;
+    });
+}
+
+PyObject*
+Cells_carry
+(CellsObject *self, PyObject *other)
+{
+    if (Py_TYPE(other) != Py_TYPE(self) || other == reinterpret_cast<PyObject*>(self)) { PyErr_SetString(PyExc_TypeError, "other Cells are needed"); return NULL; }
+    return guarded([&]
+    {
+        auto* const from = reinterpret_cast<CellsObject*>(other);
+        {
+            const LibM00nnyNoGILScope without;
+            const std::scoped_lock lock(*self->busy, *from->busy);
+            self->gas->carry(*from->gas);
+        }
+        Py_INCREF(Py_None);
+        return Py_None;
+    });
+}
+
+PyObject*
+Cells_get
+(CellsObject *self, PyObject *)
+{
+    return guarded([&]
+    {
+        const int d = self->gas->law.dimensions;
+        PyObject *const density = bytes(numbers(*self->gas, 1)), *const u = bytes(numbers(*self->gas, d));
+        PyObject *const l = bytes(numbers(*self->gas, d * d)), *const theta = bytes(numbers(*self->gas, self->gas->pairs));
+        alone(self, [&] { self->gas->get(numbers_in(density), numbers_in(u), numbers_in(l), numbers_in(theta)); });
+        return Py_BuildValue("NNNN", density, u, l, theta);
+    });
+}
+
+PyObject*
+Cells_step
+(CellsObject *self, PyObject *args)
+{
+    double dt;
+    int count;
+    if (!PyArg_ParseTuple(args, "di", &dt, &count)) return NULL;
+    return guarded([&]
+    {
+        alone(self, [&] { self->gas->step(dt, count); });
+        Py_INCREF(Py_None);
+        return Py_None;
+    });
+}
+
+PyObject*
+Cells_longest_step
+(CellsObject *self, PyObject *)
+{
+    return guarded([&]
+    {
+        double dt = 0;
+        alone(self, [&] { dt = self->gas->longest_step(); });
+        return PyFloat_FromDouble(dt);
+    });
+}
+
+PyObject* Cells_kick(CellsObject* self, PyObject* given) { return kicked(self, given, &CellsObject::gas); }
+
+PyObject*
+Cells_push
+(CellsObject *self, PyObject *)
+{
+    return guarded([&]
+    {
+        double out[3] = {0, 0, 0};
+        alone(self, [&] { self->gas->push(out); });
+        return self->gas->law.dimensions == 2 ? Py_BuildValue("dd", out[0], out[1]) : Py_BuildValue("ddd", out[0], out[1], out[2]);
+    });
+}
+
+PyObject*
+Cells_measure
+(CellsObject *self, PyObject *)
+{
+    return guarded([&]
+    {
+        flowfield::CellsMeasure m;
+        alone(self, [&] { m = self->gas->measure(); });
+        PyObject* const all = described(m, self->gas->turns);
+        if (!all) return all;
+        for (const auto& [name, value] : {std::pair{"least_density", m.least_density}, {"most_density", m.most_density}, {"mach", m.mach}, {"held_back", m.held_back}, {"amount", m.kept[0]}, {"along_x", m.kept[1]},
+                                         {"along_y", m.kept[2]}, {"along_z", m.kept[3]}, {"passed", m.passed}})
+        {
+            PyObject* const number = PyFloat_FromDouble(value);
+            const bool wrong = !number || PyDict_SetItemString(all, name, number) < 0;
+            Py_XDECREF(number);
+            if (wrong) { Py_DECREF(all); return static_cast<PyObject*>(NULL); }
+        }
+        return all;
+    });
+}
+
+PyObject*
+Cells_arrange
+(CellsObject *self, PyObject *args)
+{
+    PyObject* solid;
+    int fine;
+    if (!PyArg_ParseTuple(args, "Oi", &solid, &fine)) return NULL;
+    return guarded([&]
+    {
+        if (fine < 1) throw std::invalid_argument("fine is 1 or more");
+        Py_ssize_t many = numbers(*self->gas, 1);
+        for (int a = 0; a < self->gas->law.dimensions; a++) many *= fine;
+        const Given a(solid, many);
+        alone(self, [&] { self->gas->arrange(a.data, fine); });
+        Py_INCREF(Py_None);
+        return Py_None;
+    });
+}
+
+PyObject*
+Cells_places
+(CellsObject *self, PyObject *)
+{
+    return guarded([&]
+    {
+        const Py_ssize_t d = self->gas->law.dimensions, one = self->gas->fluid(), two = self->gas->solid();
+        PyObject *const fluid = bytes(one * d), *const width = bytes(one), *const solid = bytes(two * d);
+        alone(self, [&] { self->gas->places(numbers_in(fluid), numbers_in(width), numbers_in(solid)); });
+        return Py_BuildValue("NNN", fluid, width, solid);
+    });
+}
+
+PyObject*
+Cells_bodies
+(CellsObject *self, PyObject *args)
+{
+    PyObject *velocity, *spin, *heat;
+    if (!PyArg_ParseTuple(args, "OOO", &velocity, &spin, &heat)) return NULL;
+    return guarded([&]
+    {
+        const Py_ssize_t many = self->gas->solid();
+        const Given a(velocity, many * self->gas->law.dimensions), b(spin, many * 3), c(heat, many);
+        if (!(a.data && b.data && c.data)) throw std::invalid_argument("what is solid has a velocity, a spin and a heat");
+        alone(self, [&] { self->gas->bodies(a.data, b.data, c.data); });
+        Py_INCREF(Py_None);
+        return Py_None;
+    });
+}
+
 PyMethodDef Gas_methods[] =
 {
     {"set",          (PyCFunction)Gas_set,          METH_VARARGS, "(density, u, Theta), flat; None: 1, still, the heat of the law."},
@@ -444,6 +662,31 @@ PyType_Slot Gas_slots[] =
 };
 
 PyType_Spec Gas_spec = {"flowfield._flow.Gas", sizeof(GasObject), 0, Py_TPFLAGS_DEFAULT, Gas_slots};
+
+PyMethodDef Cells_methods[] =
+{
+    {"set",          (PyCFunction)Cells_set,          METH_VARARGS, "(density, u, Theta), flat; None: 1, still, the heat of the law."},
+    {"carry",        (PyCFunction)Cells_carry,        METH_O,       "Begins with what is in other cells of the same lattice."},
+    {"hold",         (PyCFunction)Cells_hold,         METH_VARARGS, "(rate, velocity, heat, density), flat: what stands in the gas; a heat or a density that is no number is kept. None: nothing."},
+    {"get",          (PyCFunction)Cells_get,          METH_NOARGS,  "(density, u, d_j u_i, Theta) as bytearrays."},
+    {"step",         (PyCFunction)Cells_step,         METH_VARARGS, "(dt, how many)"},
+    {"longest_step", (PyCFunction)Cells_longest_step, METH_NOARGS,  "A time step that is stable now and follows tau."},
+    {"kick",         (PyCFunction)Cells_kick,         METH_O,       "Momentum [d][places], flat, given at once."},
+    {"push",         (PyCFunction)Cells_push,         METH_NOARGS,  "The momentum given to what stands in the gas since the last time."},
+    {"measure",      (PyCFunction)Cells_measure,      METH_NOARGS,  "Means over the box and the farthest values."},
+    {"arrange",      (PyCFunction)Cells_arrange,      METH_VARARGS, "(solid, fine): lays the cells about what is solid (1 on a lattice so many times finer, or None); what they held is gone."},
+    {"places",       (PyCFunction)Cells_places,       METH_NOARGS,  "(places, widths, places of the cells in what is solid) as bytearrays."},
+    {"bodies",       (PyCFunction)Cells_bodies,       METH_VARARGS, "(velocity [each][d], spin [each][3], heat [each]; no number: none given) of the cells in what is solid."},
+    {NULL, NULL, 0, NULL} /* sentinel */
+};
+
+PyType_Slot Cells_slots[] =
+{
+    {Py_tp_new, (void*)Cells_new}, {Py_tp_dealloc, (void*)Cells_dealloc}, {Py_tp_methods, Cells_methods},
+    {Py_tp_doc, (void*)"Cells(dimensions, grid, order, tau, heat, power, reach, close, bath, cut, newton, inner, threads)"}, {0, NULL}
+};
+
+PyType_Spec Cells_spec = {"flowfield._flow.Cells", sizeof(CellsObject), 0, Py_TPFLAGS_DEFAULT, Cells_slots};
 
 /* ── grains ── */
 
@@ -535,6 +778,9 @@ PyInit__flow
     Py_DECREF(type);
     type = PyType_FromSpec(&Gas_spec);
     if (!type || PyModule_AddObjectRef(module, "Gas", type) < 0) { Py_XDECREF(type); Py_DECREF(module); return NULL; }
+    Py_DECREF(type);
+    type = PyType_FromSpec(&Cells_spec);
+    if (!type || PyModule_AddObjectRef(module, "Cells", type) < 0) { Py_XDECREF(type); Py_DECREF(module); return NULL; }
     Py_DECREF(type);
     return module;
 }
