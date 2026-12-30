@@ -90,9 +90,21 @@ wind(100)
 | `temperature(이름, K)`, `heater(이름, K, x, y)` | 물체의 온도, 유체가 지나가는 데우는 자리 |
 | `fluid(air, temperature=300, pressure=1)` | 기체, K, 기압. 밀도, 점성, 소리의 빠르기, 분자 안의 열 방향 수가 여기서 나온다 |
 | `grains(120, silica, diameter=1.2, length=None)` | 공, 또는 막대. 개수나 `"2%"`, 재료(`silica` `gold` `silver` `cnt` `cdse` `cds` `zns` `alumina` `polymer` `cmc` `pvp` `water`) 또는 밀도 kg/m³ |
+| `action(이름, 부품, key="f", turn=-30, move=(dx, dy), over=80, about=(x, y), at=None)` | 키나 단추로 움직이기. 아래 |
 | `begin("random")`, `begin(lambda x, y: (u, v))` | 처음 속도 |
 | `mesh(0.5)`, `run(until=500)` | 칸(µm), 끝 시각(ns) |
 | `model("field", order=2, compressible=True)` | 방정식. `"newton"` 은 나비에–스토크스 |
+
+### 움직이는 부품
+
+```python
+polygon("flap", [(53.5, 50.5), (66, 48.5), (54, 48.5)], round=0.4)
+action("flap", key="f", turn=-30, about=(53.5, 49.5), over=80)          # F: 80 ns 에 30도 내리고, 다시 누르면 접는다
+action("both", ["flap", "slat"], key="g", move=(2, -1), over=50)         # 여럿을 함께, 옆으로
+action("beat", "wing", turn=lambda t: 10*np.sin(t/20), at=0)             # 누른 뒤 ns 의 함수. at 은 저절로 시작하는 때
+```
+
+그림 위에 `[F] flap -12.4° 움직이는 중` 처럼 키와 지금 각도가 적힌 단추가 생긴다. 이름표에도 각도가 나온다. 글을 쓰는 중에는 키가 글자로 들어가므로 그림을 한 번 누르고 쓴다. 움직이는 면의 속도가 그 자리의 유체에 걸리므로 빨리 펴면 그만큼 세게 민다. `over` 가 짧아 끝의 속도가 소리(공기 347 m/s)에 가까워지면 압력파가 난다.
 
 ### 그림에서 고치기
 
@@ -109,6 +121,8 @@ wind(100)
 `for` 로 늘어놓은 것은 한 줄에서 나왔으므로 함께 움직인다. 하나만 옮기려면 그 하나를 따로 적는다.
 
 상자는 정사각형이고 한쪽으로 나간 것은 반대쪽에서 들어온다. 한 변이 짧으면 남는 자리는 벽이다. 감쇠계수와 확산계수는 적지 않는다: 기체의 점성과 온도, 상자의 길이가 정한다.
+
+창의 판, 편집기, 파일로 나누기(`import`, `place`), 조각(`# %%`)은 [m00nny_utils 의 창](https://github.com/moonjunyyy/m00nny_utils#창)에 있다.
 
 아래의 창과 장면은 `python -m flowfield lines`, 식의 수로 적는 쪽의 설명이다.
 

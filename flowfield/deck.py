@@ -8,7 +8,9 @@ import types
 
 import numpy as np
 from m00nny_utils.simulator import program
+from m00nny_utils.simulator.action import Motion
 from m00nny_utils.simulator.deck import Deck, DeckError
+from m00nny_utils.simulator.help import Help
 from m00nny_utils.simulator.program import Example, Simulator, Tool
 from m00nny_utils.simulator.scene import Item
 from m00nny_utils.util.params import param
@@ -51,9 +53,11 @@ mesh(0.6)
 
 polygon("wing", [(20, 50), (26, 53.5), (36, 54), (52, 51), (52, 49.5), (30, 48.5)], round=0.8)
 polygon("flap", [(53.5, 50.5), (66, 48.5), (54, 48.5)], round=0.4)
-tilt("flap", -20)
 
 wind(200)
+
+""" + say("# press F: down 30 degrees in 80 ns, and back at the next press", "# F 키: 80 ns 에 걸쳐 30도 내리고, 다시 누르면 접는다") + """
+action("flap", key="f", turn=-30, about=(53.5, 49.5), over=80)
 """),
     ("paddle", "paddle", say("turning blade", "도는 날개"), """size(x=60, y=60)
 fluid(air)
@@ -93,6 +97,7 @@ GROUPS = {
         "fluid(air)\nfluid(argon, temperature=500, pressure=0.2)\n" + ", ".join(GASES) + say(". K and atmospheres, 300 and 1 where not said: density, viscosity and the speed of sound follow.", ". K 와 기압, 적지 않으면 300 과 1. 밀도, 점성, 소리의 빠르기가 여기서 나옵니다."),
         'region("wall", x=(0, 60), y=(0, 5), round=1)\ncircle("post", at=(15, 30), diameter=8)\npolygon("wing", [(20,50), (50,52), (50,49)])\ndrawing("mark", file="wing.svg", x=(20, 60), y=40)\n' + say("What is solid: from where to where.", "단단한 것. 어디부터 어디까지."),
         'tilt("wing", -8)\nmove("post", velocity=(50, 0))\nturn("blade", 3.5)\n' + say("Tilted by degrees; moving, m/s; turning, turns in a µs.", "기울임(도), 움직임(m/s), 회전(µs 에 몇 바퀴)."),
+        'action("flap", key="f", turn=-30, about=(53.5, 49.5), over=80)\naction("up", ["a", "b"], key="u", move=(0, 5), at=200)\n' + say("A part that moves at a key or a button, and back at the next press: degrees about a hinge, or µm; over: ns that it takes; at: ns when it begins by itself. turn and move may be functions of the time: turn=lambda t: 20*sin(t/50).", "키나 단추로 움직이고 다시 누르면 돌아오는 부품: 경첩 둘레로 몇 도, 또는 몇 µm. over 는 걸리는 ns, at 은 저절로 시작하는 ns. turn 과 move 는 시간의 함수도 됩니다: turn=lambda t: 20*sin(t/50)."),
         "wind(200)\nwind((200, 20))\n" + say("What comes in, m/s.", "들어오는 바람, m/s."),
         'temperature("wire", 600)\nheater("spot", 900, x=(10, 14), y=(28, 32))\n' + say("K, of a solid, or of a place that the fluid passes.", "K. 물체의 온도, 또는 유체가 지나가는 데우는 자리."),
         'grains(120, silica, diameter=1.2)\ngrains("2%", cnt, diameter=0.5, length=5)\ngrains(50, 2500, diameter=2)\n' + say("Balls, or rods where they have a length: how many or what part, of what (or its density, kg/m³), µm. ", "공, length 를 주면 막대. 개수나 채운 비율, 재료(또는 밀도 kg/m³), µm. ") + ", ".join(DENSITY),
@@ -111,6 +116,8 @@ class Built(Scene):
         self._corner = [deck.sizes["x"][0], deck.sizes["y"][0], deck.sizes.get("z", (0, 0))[0]]
         self.bodies = {}
         self.speed = None                       # the deck's velocity at the beginning
+        self._posed = {}                        # of what moves at a key, where it was the last time
+        self.motions = {_a.name: Motion(_a, 1e-9 / deck.units.time) for _a in deck.actions}
 
     def put(self, kind, region, lead=(), **given):
         _b = region.bounds()
@@ -129,7 +136,69 @@ class Built(Scene):
             _c, _s = math.cos(_angle), math.sin(_angle)
             _p[0], _p[1] = _c * _p[0] + _s * _p[1], _c * _p[1] - _s * _p[0]
         _p = [_x * self.ell + _m for _x, _m in zip(_p, _middle)]
+        for _motion in reversed(self._of(_region)):                 # back to where the script has it
+            _turn, _dx, _dy = _motion.pose(time)
+            _hx, _hy = _motion.action.about or _middle[:2]
+            _c, _s = math.cos(math.radians(_turn)), math.sin(math.radians(_turn))
+            _x, _y = _p[0] - _hx - _dx, _p[1] - _hy - _dy
+            _p[0], _p[1] = _c * _x + _s * _y + _hx, _c * _y - _s * _x + _hy
         return _region.depth(*_p) > 0
+
+    def share(self, item, places, time):
+        _all = self._of(self.bodies[item.line][0]) if self.motions and item.line in self.bodies else []
+        if _all:                                # what was known of it is of another place
+            _pose = tuple(_m.pose(time) for _m in _all)
+            if self._posed.get(item.line, _pose) != _pose:
+                for _k in [_k for _k in self._shares if _k[0] == item.line]:
+                    del self._shares[_k]
+            self._posed[item.line] = _pose
+        return super().share(item, places, time)
+
+    def _of(self, region):
+        """The motions of a part, in the order of the script."""
+        _name = getattr(region, "name", None)
+        return [_m for _m in self.motions.values() if _name in _m.action.parts]
+
+    def _moved(self, item, places, time):
+        _v = super()._moved(item, places, time)
+        if not self.motions or item.line not in self.bodies:
+            return _v
+        _region, _middle = self.bodies[item.line]
+        _all = [_m for _m in self._of(_region) if _m.moving(time)]
+        if not _all:
+            return _v
+        _p = self._from_centre(item, places, time)
+        _x, _y = _p[0] * self.ell + _middle[0], _p[1] * self.ell + _middle[1]
+        for _motion in _all:
+            (_, _dx, _dy), (_turn, _vx, _vy) = _motion.pose(time), _motion.rate(time)
+            _hx, _hy = _motion.action.about or _middle[:2]
+            _w = math.radians(_turn)
+            _v[0] += (_vx - _w * (_y - _hy - _dy)) / self.ell
+            _v[1] += (_vy + _w * (_x - _hx - _dx)) / self.ell
+        return _v
+
+    def holds(self, places, heat, time=0.0):
+        for _m in self.motions.values():
+            _m.step(time)
+        return super().holds(places, heat, time)
+
+    def moves(self):
+        return super().moves() or bool(self.motions)
+
+    def quick(self, time):
+        """No longer than this until it is asked again where things are."""
+        return min((_m.over / 40 if not _m.free else 0.5 * _m.unit for _m in self.motions.values() if _m.moving(time)), default=math.inf)
+
+    def now(self, region, time):
+        """Where the middle of a part is, µm."""
+        _b = region.bounds()
+        _x, _y = _mx, _my = (_b[0] + _b[1]) / 2, (_b[2] + _b[3]) / 2
+        for _motion in self._of(region):
+            _turn, _dx, _dy = _motion.pose(time)
+            _hx, _hy = _motion.action.about or (_mx, _my)
+            _c, _s = math.cos(math.radians(_turn)), math.sin(math.radians(_turn))
+            _x, _y = _hx + _dx + _c * (_x - _hx) - _s * (_y - _hy), _hy + _dy + _s * (_x - _hx) + _c * (_y - _hy)
+        return _x, _y
 
     def begin(self, places, usual):
         if self.speed is None:
@@ -139,10 +208,39 @@ class Built(Scene):
 
 class FlowDeck(Deck):
     """After it has run: flow (the settings of the equation), scene, units, ell (µm of a length of 1), high (what part of the square the box is)."""
-    WORDS = (*Deck.WORDS, "fluid", "wind", "temperature", "heater", "move", "turn", "grains", "begin", "mesh", "run", "model")
+    WORDS = (*Deck.WORDS, "fluid", "wind", "temperature", "heater", "move", "turn", "grains", "begin", "mesh", "run", "model", "action")
     NAMES = {**{_g: _g for _g in GASES}, **{_m: _m for _m in DENSITY}}
     PLAIN = "solid"
     LOW, SIDE = 0.0, SIDE
+    HELP = {
+        "size": Help("size(x=‹60›, y=‹60›)", say("The box, µm. What leaves on one side comes in on the other; one that is lower than long is a channel.", "계산할 크기, µm. 한쪽으로 나가면 반대쪽에서 들어오고, 길이보다 낮으면 위아래가 벽입니다."), x=say("µm, or (from, to)", "µm, 또는 (어디부터, 어디까지)"), y=say("µm, or (from, to)", "µm, 또는 (어디부터, 어디까지)"), z=say("µm; with it three-dimensional", "µm. 주면 3차원")),
+        "region": Help('region("‹wall›", x=(‹0›, ‹10›), y=(‹0›, ‹5›))', say("Something solid, from where to where, µm.", "단단한 것. 어디부터 어디까지, µm."), name=say("a name in quotation marks", "따옴표로 이름"), x=say("(from, to); left out: all of it", "(어디부터, 어디까지). 빼면 끝까지"), y=say("(from, to)", "(어디부터, 어디까지)"), z=say("(from, to)", "(어디부터, 어디까지)"), round=say("the radius of its corners, µm", "모서리의 반지름, µm")),
+        "circle": Help('circle("‹post›", at=(‹15›, ‹30›), diameter=‹8›)', say("A solid round one, µm.", "단단한 둥근 것, µm."), name=say("a name in quotation marks", "따옴표로 이름"), at=say("(x, y) of its middle", "가운데 (x, y)"), diameter="µm", z=say("(from, to)", "(어디부터, 어디까지)")),
+        "polygon": Help('polygon("‹wing›", [(‹20›, ‹30›), (‹50›, ‹32›), (‹50›, ‹29›)])', say("A solid one of three corners or more, µm.", "꼭짓점 셋 이상의 단단한 다각형, µm."), name=say("a name in quotation marks", "따옴표로 이름"), points="[(x, y), ..]", round=say("the radius of its corners, µm", "모서리의 반지름, µm")),
+        "cylinder": Help('cylinder("‹post›", at=(‹15›, ‹30›), diameter=‹8›)', say("A solid post; size needs z.", "단단한 기둥. size 에 z 가 있어야 합니다."), at=say("(x, z) of its middle", "가운데 (x, z)"), diameter="µm", y=say("(from, to)", "(어디부터, 어디까지)")),
+        "drawing": Help('drawing("‹mark›", file="‹wing.svg›", x=(‹20›, ‹60›), y=‹40›)', say("The shape of a picture or an SVG, solid.", "그림이나 SVG 의 형상을 단단한 것으로."), file=say("a PNG or an SVG beside the script", "스크립트 옆의 PNG 나 SVG"), x=say("(from, to)", "(어디부터, 어디까지)"), y=say("where its lowest is", "아래 끝의 자리")),
+        "fluid": Help("fluid(‹air›)", say("Which gas.", "어떤 기체인지."), gas=", ".join(GASES), temperature="K", pressure=say("atmospheres", "기압")),
+        "wind": Help("wind(‹200›)", say("What comes in, m/s.", "들어오는 바람, m/s."), speed=say("m/s, or (along x, along y)", "m/s, 또는 (x 쪽, y 쪽)")),
+        "temperature": Help('temperature("‹wire›", ‹600›)', say("How warm a solid is held.", "물체를 붙들어 두는 온도."), name=say("which", "무엇을"), kelvin="K"),
+        "heater": Help('heater("‹spot›", ‹600›, x=(‹10›, ‹14›), y=(‹28›, ‹32›))', say("A warm place that the fluid passes.", "유체가 지나가는 데우는 자리."), name=say("a name in quotation marks", "따옴표로 이름"), kelvin="K", x=say("(from, to)", "(어디부터, 어디까지)"), y=say("(from, to)", "(어디부터, 어디까지)"), at="(x, y)", diameter="µm"),
+        "move": Help('move("‹post›", velocity=(‹50›, ‹0›))', say("Goes on moving, from the beginning.", "처음부터 계속 움직입니다."), name=say("which", "무엇을"), velocity="m/s, (x, y)"),
+        "turn": Help('turn("‹blade›", ‹3.5›)', say("Goes on turning, from the beginning.", "처음부터 계속 돕니다."), name=say("which", "무엇을"), turns=say("turns in a µs, against the clock", "µs 에 몇 바퀴, 반시계 방향")),
+        "grains": Help("grains(‹120›, ‹silica›, diameter=‹1.2›)", say("Balls that the fluid carries; with a length, rods.", "유체가 나르는 공. length 를 주면 막대."), how_many=say('how many, or "2%" of the room', '개수, 또는 채운 비율 "2%"'), material=say("what they are of, or kg/m³", "재료, 또는 kg/m³"), diameter="µm", length=say("µm, of a rod", "µm, 막대일 때"), density="kg/m³"),
+        "begin": Help('begin("‹still›")', say("How it moves at the beginning.", "처음의 속도."), start=say('"still", "layers", "random", "taylor-green", or a function of x, y in m/s', '"still", "layers", "random", "taylor-green", 또는 x, y 의 함수 (m/s)')),
+        "mesh": Help("mesh(‹0.5›)", say("The largest cell.", "칸의 크기."), step="µm"),
+        "run": Help("run(until=‹500›)", say("When it ends.", "언제 끝낼지."), until="ns"),
+        "model": Help('model("‹field›", order=‹2›)', say("The equation.", "방정식."), equation=say('"field", or "newton" for Navier-Stokes', '"field", 또는 나비에-스토크스 "newton"'), order="2, 3, 4", compressible=say("whether the density moves", "밀도가 움직이는지"), inner=say("directions of heat within a molecule", "분자 안의 열 방향 수"), bath=say("heat is held from outside", "열을 밖에서 붙들지")),
+        "action": Help('action("‹flap›", key="‹f›", turn=‹-30›, about=(‹53.5›, ‹49.5›), over=‹80›)', say("Moves a part at a key, and back at the next press.", "키를 누르면 부품이 움직이고, 다시 누르면 돌아옵니다."), name=say("what its button is called; the part too, where none is said", "단추에 적힐 이름. part 를 안 적으면 움직일 영역의 이름"),
+                       part=say("a region, or [several]", "움직일 영역, 또는 [여럿]"), key=say("one letter", "글자 하나"), turn=say("degrees, against the clock; or a function of ns", "도, 반시계 방향. ns 의 함수도 됩니다"), move=say("(dx, dy) in µm; or a function of ns", "(dx, dy) µm. ns 의 함수도 됩니다"), over=say("ns that it takes", "걸리는 시간, ns"),
+                       about=say("(x, y) of the hinge, µm; left out: its middle", "경첩의 (x, y), µm. 빼면 가운데"), at=say("ns, when it begins by itself", "저절로 시작하는 때, ns")),
+    }
+
+    @classmethod
+    def tell(cls, name):
+        if name in GASES:
+            _g = GASES[name]
+            return f"{_g.name}, {say('viscosity', '동점성')} {_g.viscosity * 1e6:.3g} mm²/s, 300 K"
+        return f"{DENSITY[name]:g} kg/m³" if name in DENSITY else ""
 
     def __init__(self, *_, **__):
         self.at_kelvin, self.atmospheres = 300.0, 1.0
@@ -403,8 +501,8 @@ class FlowProgram(Simulator):
         _d, _all = state.deck, []
         for _r, _t in ((_r, _d.warm.get(_r.name)) for _r in _d.regions):
             if _r.name not in _d.moving:
-                _b = _r.bounds()
-                _all.append(((_b[0] + _b[1]) / 2, (_b[2] + _b[3]) / 2, _r.name + (f"  {_t:g} K" if _t else "")))
+                _angles = [_m.said(state.time) for _m in _d.scene._of(_r)]
+                _all.append((*_d.scene.now(_r, state.time), "  ".join([_r.name, *([f"{_t:g} K"] if _t else []), *_angles])))
         for _r, _t in _d.heaters:
             _b = _r.bounds()
             _all.append(((_b[0] + _b[1]) / 2, (_b[2] + _b[3]) / 2, f"{_r.name}  {_t:g} K"))
@@ -420,6 +518,16 @@ class FlowProgram(Simulator):
                     f"{said(state.time * _u.time, 's')}. {_u.gas.name} {_d.at_kelvin:g} K, 한 변에 {_d.flow.grid}칸, 한 칸 {_d.side / _d.flow.grid:.3g} µm. 가장 빠른 곳 {_fast:.3g} m/s.")
         _broken = state.rows[-1]["broken"]
         return _line + (say(f" Theta is no variance at {100 * _broken:.2g} % of the places", f" Θ 가 분산이 아닌 자리 {100 * _broken:.2g} %") if _broken else "")
+
+    # ── what moves at a key ──
+
+    def push(self, state, scene, name):
+        if state is not None and state.deck.scene.motions.get(name):
+            state.deck.scene.motions[name].push()
+
+    def motion(self, state, name):
+        _m = None if state is None else state.deck.scene.motions.get(name)
+        return None if _m is None else (_m, state.time)
 
     def summary(self, group, infos, settings):
         return super().summary(group, infos, settings) if group == "result" else ""

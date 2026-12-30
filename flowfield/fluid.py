@@ -92,6 +92,7 @@ class Fluid:
             _given = [np.where(_blown, _rate, _rate * SHUT), _velocity, _heat, np.where(_blown, 1.0, np.nan)]
         self._flow.hold(*(np.ascontiguousarray(_a, np.float64).ravel() for _a in _given))
         self._still = 0.5 * SIDE / self.settings.grid / max(np.abs(_velocity).max(), 1e-9) if self.scene.moves() else np.inf
+        self._still = min(self._still, getattr(self.scene, "quick", lambda _t: np.inf)(self.time))      # what only begins to move is slow yet
 
     def follow(self, settings, scene=None):
         """Goes on from here with other settings, or with something else in the box; the grid stays."""

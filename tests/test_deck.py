@@ -91,6 +91,25 @@ def test_a_file_without_a_window_and_the_old_lines(tmp_path):
         (tmp_path / "a.png").unlink()
 
 
+def test_a_flap_goes_down_and_comes_back():
+    sim = FlowProgram()
+    settings, scene = sim.scene_of(Settings(scene=EXAMPLES["flap"].text.replace("mesh(0.6)", "mesh(1.6)").replace("over=80", "over=20")))
+    seen, pushed = {}, 0
+    for state, _ in sim.play(settings, scene, None):
+        now = state.time * scene.units.time * 1e9
+        if pushed == 0 and now > 5 or pushed == 1 and now > 40:
+            seen[pushed] = np.array(state.fluid.solid)
+            sim.push(state, scene, "flap")
+            pushed += 1
+        if pushed == 1 and now > 39:
+            motion, _ = sim.motion(state, "flap")
+            assert motion.pose(state.time)[0] == pytest.approx(-30)
+        if now > 70:
+            break
+    assert np.abs(seen[1] - seen[0]).sum() > 2                              # what is solid is elsewhere
+    assert np.allclose(state.fluid.solid, seen[0], atol=1e-6) and sim.motion(state, "flap")[0].pose(state.time)[0] == pytest.approx(0, abs=1e-9)
+
+
 def test_the_window_runs_a_deck(tmp_path):
     shots = os.environ.get("FLOWFIELD_SHOTS") or tmp_path
     try:
