@@ -91,6 +91,7 @@ wind(100)
 | `fluid(air, temperature=300, pressure=1)` | 기체, K, 기압. 밀도, 점성, 소리의 빠르기, 분자 안의 열 방향 수가 여기서 나온다 |
 | `grains(120, silica, diameter=1.2, length=None)` | 공, 또는 막대. 개수나 `"2%"`, 재료(`silica` `gold` `silver` `cnt` `cdse` `cds` `zns` `alumina` `polymer` `cmc` `pvp` `water`) 또는 밀도 kg/m³ |
 | `action(이름, 부품, key="f", turn=-30, move=(dx, dy), over=80, about=(x, y), at=None)` | 키나 단추로 움직이기. 아래 |
+| `sweep(이름, 어디부터, 어디까지, 몇 개)`, `measure("force")` | 수를 바꿔 가며 돌린 결과를 그래프로. [쓰는 법](https://github.com/moonjunyyy/m00nny_utils#값을-바꿔-가며-그래프로). 재는 것: `"force"` `"fastest"` `"energy"`, 또는 `lambda s:` 에서 `s.speed(x, y)` `s.density(x, y)` `s.temperature(x, y)` `s.drag` `s.lift`. 한 점마다 `run(until=)` 까지 돌므로 끝 시각을 적어 둔다 |
 | `begin("random")`, `begin(lambda x, y: (u, v))` | 처음 속도 |
 | `mesh(0.5)`, `run(until=500)` | 칸(µm), 끝 시각(ns) |
 | `model("field", order=2, compressible=True)` | 방정식. `"newton"` 은 나비에–스토크스 |

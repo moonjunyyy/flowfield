@@ -38,7 +38,7 @@ def test_it_is_the_same_fluid_as_the_scene_of_lines():
 def test_a_low_box_is_a_channel():
     _p = FlowProgram()
     _settings, _deck = _p.scene_of(Settings(scene="size(x=60, y=30)\nmesh(1.25)\nwind(50)\n", show="speed"))
-    _p.usual = 0.2
+    _p.ending = 0.2
     _state = _p.finish(_settings, _deck)
     _seen = _p.picture(_state, _settings, 1)
     assert _seen.shape == (24, 48) and _p.span(_state, _settings) == (0, 60, 0, 30)
@@ -72,7 +72,7 @@ def test_what_is_wrong_is_told(text, said):
 @pytest.mark.parametrize("example", [_k for _k in EXAMPLES if _k != "own"])
 def test_every_example_runs(example):
     _p = FlowProgram()
-    _p.usual = 0.05
+    _p.ending = 0.05
     _settings, _deck = _p.scene_of(Settings(example=example))
     _deck.flow = ProgramSettings(**{_k: getattr(_deck.flow, _k) for _k in ("medium", "damping", "diffusion", "gas", "equation", "order")}, grid=64)
     _state = _p.finish(_settings, _deck)
@@ -152,3 +152,23 @@ def test_the_gas_has_its_own_numbers():
     assert hot.units.density == pytest.approx(air.units.density / 4) and GASES["air"].viscous(600) == pytest.approx(5.21e-5, rel=0.03)     # tables: 52.1 mm^2/s
     with pytest.raises(DeckError, match="gold"):
         FlowDeck("size(60)\ngrains(5, wood, diameter=1)\n".replace("wood", "'wood'"))
+
+
+def test_a_sweep_gives_the_force_of_each_angle():
+    from m00nny_utils.simulator.sweep import collect
+    sim = FlowProgram()
+    settings, scene = sim.scene_of(Settings(scene=SMALL + 'a = sweep("angle", [0, 25])\nregion("w", x=(15, 30), y=(27, 33), round=1)\ntilt("w", -a)\nwind(100)\nrun(until=60)\n'))
+    *_, last = collect(sim, settings, scene)
+    (_, drag, _), (_, lift, _) = last.curves
+    assert last.axes[1].endswith("(mN/m)") or last.axes[1].endswith("(N/m)")
+    assert drag[0] > 0 and abs(lift[0]) < 1e-3 * drag[0] and lift[1] > 0.1 * drag[1]
+
+
+def test_the_force_is_the_momentum_over_the_time():
+    """Twice as long a run of a flow that has settled does not double it."""
+    sim, text = FlowProgram(), SMALL + 'circle("post", at=(20, 30), diameter=9)\nwind(100)\nrun(until={})\n'
+    forces = []
+    for until in (400, 800):
+        settings, scene = sim.scene_of(Settings(scene=text.format(until)))
+        forces.append(sim.settled(settings, scene, lambda: False).force[0])
+    assert abs(forces[1] / forces[0] - 1) < 0.15

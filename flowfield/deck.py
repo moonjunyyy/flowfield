@@ -12,6 +12,7 @@ from m00nny_utils.simulator.action import Motion
 from m00nny_utils.simulator.deck import Deck, DeckError
 from m00nny_utils.simulator.help import Help
 from m00nny_utils.simulator.program import Example, Simulator, Tool
+from m00nny_utils.simulator.sweep import Measure
 from m00nny_utils.simulator.scene import Item
 from m00nny_utils.util.params import param
 from m00nny_utils.util.units import said
@@ -410,15 +411,43 @@ class Settings:
     tool: str = param("select", choices=tuple(TOOLS), names=[_t.name for _t in TOOLS.values()], tiles=True, glyph=lambda _c: TOOLS[_c].glyph or glyphs.standard(_c), group="bar", label=say("A drag", "끌면"),
                       help="What a drag on the picture puts there, as a line of the script")
     names: bool = param(True, group="result", label=say("Names", "이름"))
-    graph: str = param("energy", choices=("energy", "information", "grains"), names=[say("energy", "에너지"), say("information", "정보량"), say("rods in line", "막대의 정렬")], group="result", label=say("Curve", "아래 곡선"), help="What is drawn against time")
+    graph: str = param("energy", choices=("energy", "information", "grains", "sweep"), names=[say("energy", "에너지"), say("information", "정보량"), say("rods in line", "막대의 정렬"), say("against the sweep of the script", "sweep 에 따른 값")], group="result", label=say("Curve", "아래 곡선"), help="What is drawn against time")
 
 
 @dataclasses.dataclass
 class Shown(Story):
     deck: FlowDeck
+    force: object = None                        # N for each m of depth (N in three dimensions), the mean of the second half; of a sweep
+
+
+class Probe:
+    """What a script measures with, at the end of a run: s.speed(x, y) m/s, s.density(x, y) against that of rest, s.temperature(x, y) K, s.drag and s.lift N/m."""
+
+    def __init__(self, state):
+        self.state, self.deck = state, state.deck
+        self.drag, self.lift = (math.nan, math.nan) if state.force is None else state.force[:2]
+
+    def _at(self, values, x, y):
+        _d, _n = self.deck, self.deck.flow.grid
+        _at = tuple(int((_v - _d.sizes[_a][0]) / _d.side * _n) % _n for _a, _v in (("x", x), ("y", y)))
+        _v = values[_at]
+        return float(_v if not _v.ndim else _v[_v.shape[0] // 2])
+
+    def speed(self, x, y):
+        return self._at(np.sqrt((self.state.fluid.fields()[0] ** 2).sum(0)), x, y) * self.deck.units.velocity
+
+    def density(self, x, y):
+        return self._at(self.state.fluid.density(), x, y)
+
+    def temperature(self, x, y):
+        _t = self.state.fluid.fields()[2]
+        if _t is None:
+            raise DeckError(say('"newton" has no heat of its own', '"newton" 에는 열이 따로 없습니다'))
+        return self._at(np.einsum("ii...->...", _t) / len(_t), x, y) * self.deck.units.warmth
 
 
 class FlowProgram(Simulator):
+    MEASURES = {"force": say("drag and lift on what stands there, the mean of the second half of the run", "놓인 것이 받는 항력과 양력, 뒤 절반의 평균"), "fastest": say("the fastest place", "가장 빠른 곳"), "energy": say("motion, and the heat that is more than at first", "운동과 늘어난 열")}
     NAME, TITLE = "flowfield", say("A fluid of motion and heat", "운동과 열의 유체")
     DESCRIPTION = "A fluid written as a deck (size, region, wind): its mean velocity and its heat tensor, which trade with each other."
     X_LABEL, Y_LABEL = Flowfield.X_LABEL, Flowfield.Y_LABEL
@@ -426,13 +455,13 @@ class FlowProgram(Simulator):
     Settings, Scene = Settings, FlowDeck
     LOOKS = Simulator.LOOKS | {"graph", "names"}
     SIZE = 1480, 960
-    usual = 10.0                                # the end where the script gives none, in times of the equation
+    ending = 10.0                               # the end where the script gives none, in times of the equation
 
     def __init__(self):
         self.old = Flowfield()
 
     def window(self, settings):
-        self.usual = 200.0                      # someone looks on
+        self.ending = 200.0                      # someone looks on
         return super().window(settings)
 
     def _of(self, state, settings):
@@ -441,8 +470,8 @@ class FlowProgram(Simulator):
     def play(self, settings, scene, before):
         if not scene.sizes:
             raise DeckError(say("nothing is written yet: size(x=.., y=..), region(..), wind(..)", "아직 적힌 것이 없습니다: size(x=.., y=..), region(..), wind(..)"))
-        _until = scene.until * 1e-9 / scene.units.time if scene.until else self.usual
-        if before is None or before.deck.text != scene.text:        # another script is another run
+        _until = scene.until * 1e-9 / scene.units.time if scene.until else self.ending
+        if before is None or before.deck.text != scene.text or before.deck.sweeps != scene.sweeps:        # another script is another run
             _fluid = Fluid(scene.flow, scene=scene.scene)
             before = Shown(_fluid, [_fluid.measure()], scene)
         yield before, 0.0
@@ -453,6 +482,39 @@ class FlowProgram(Simulator):
             _fluid.advance(_next)
             before.rows.append(_fluid.measure())
             yield before, _passed
+
+    # ── what a sweep draws ──
+
+    def settled(self, settings, scene, cancelled):
+        _end = scene.until * 1e-9 / scene.units.time if scene.until else type(self).ending
+        _fluid = Fluid(scene.flow, scene=scene.scene)
+        _state = Shown(_fluid, [_fluid.measure()], scene)
+        for _until in (_end / 2, _end):
+            _from = _fluid.time
+            if scene.flow.gas:
+                _fluid.push()                   # what was given before does not count
+            while _fluid.time < _until - 1e-9 and not cancelled():
+                _fluid.advance(min(_until, _fluid.time + model.PART))
+        _state.rows.append(_fluid.measure())
+        if scene.flow.gas and not cancelled():
+            _state.force = _fluid.push() / (_fluid.time - _from) * scene.units.pressure * scene.units.length ** (len(scene.sizes) - 1)
+        return _state
+
+    def usual(self, scene):
+        return ("force",) if scene.flow.gas and scene.regions else ("fastest",)
+
+    def measures(self, state, settings, names):
+        _u, _all = state.deck.units, {}
+        if state.force is not None:
+            _all["force"] = Measure(say("Force", "힘"), "N/m" if len(state.deck.sizes) == 2 else "N", {say("drag (along x)", "항력 (x)"): state.force[0], say("lift (along y)", "양력 (y)"): state.force[1]}, True)
+        if "fastest" in names:
+            _all["fastest"] = Measure(say("Fastest place", "가장 빠른 곳"), "m/s", {say("fastest", "가장 빠른 곳"): float(np.sqrt((state.fluid.fields()[0] ** 2).sum(0)).max()) * _u.velocity})
+        if "energy" in names:
+            _all["energy"] = Measure(say("Energy", "에너지"), "kJ/m³", {_n: _y[-1] * _u.pressure / 1000 for _, _y, _n in model.curves(state.rows, "energy")})
+        return {_k: _m for _k, _m in _all.items() if _k in names}
+
+    def probe(self, state):
+        return Probe(state)
 
     def fineness(self, settings):
         return (3,)
