@@ -83,6 +83,7 @@ class FlowTree:
             "model": lambda: [Field("equation", say("Equation", "방정식"), "choice", usual="field", choices=["field", "newton"], names=(say("motion and heat (field)", "운동과 열의 장방정식"), say("Navier-Stokes", "나비에-스토크스")), quoted=True),
                               Field("compressible", say("Compressible", "압축성"), "switch", usual=True), Field("order", say("Order", "절단 차수"), "choice", usual="2", choices=["2", "3", "4"]),
                               Field("by", say("Solved on", "푸는 방법"), "choice", usual="cells", choices=["cells", "grid"], names=(say("Gaussian cells", "가우시안 셀"), say("grid (to check by)", "격자 (검산용)")), quoted=True),
+                              Field("lean", say("Cells by velocity too", "셀 배정에 속도도"), "switch", usual=True),
                               Field("inner", say("Inner ways of heat", "분자 안 열 방향 수"), usual=lambda _s: _s.flow.inner), Field("bath", say("Heat held from outside", "열을 밖에서 붙듦"), "switch", usual=False),
                               Field("power", say("Stirring", "휘젓는 세기"), usual=0), Field("seed", say("Seed", "난수 씨"), usual=1)],
             "run": lambda: [Field("until", say("Until", "끝 시각"), unit="time")]}

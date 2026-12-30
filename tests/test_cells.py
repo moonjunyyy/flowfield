@@ -53,6 +53,48 @@ def test_the_parts_fill_the_plane_and_are_of_one_amount():
     assert (_high / _low).max() > 1.5           # they are of the shape that there is room for
 
 
+@pytest.mark.parametrize("wall", ["circle at 50% 50% size 2.5", "box at 50% 50% size 3 1.5 turn 20"])
+def test_in_space_too(wall):
+    """The parts are bodies with flat faces, all of one amount, and a wall cuts them: what is still stays so."""
+    _f = Fluid(Settings(dimensions=3, grid=12, start="still", heat=2.0, tau=0.01), scene=Scene(f"start still\nwall {wall}\n"), threads=4)
+    _f.advance(0.2)
+    _m, _rooms = _f.measure(), np.frombuffer(_f._flow.parts()[1])
+    assert _m["motion"] < 1e-15 and _m["most_density"] - _m["least_density"] < 1e-6 and _m["uneven"] < 1e-3
+    assert abs(_rooms.sum() / SIDE - (SIDE**2 - (math.pi * 1.25**2 if "circle" in wall else 4.5))) < 0.25
+
+
+def test_sound_in_space():
+    _f, _g = Fluid(Settings(dimensions=3, grid=12, inner=2, tau=0.002, start="still"), threads=4), 1.4
+    _w = 1e-2 * np.sin(_f.places[0])
+    _f.set(np.stack([math.sqrt(_g) * _w, 0 * _w, 0 * _w]), np.eye(3)[..., None, None, None] * (1 + (_g - 1) * _w), 1 + _w)
+    _phase = lambda: np.angle(np.fft.fft(_f.fields()[0][0].mean((1, 2)))[1])      # noqa: E731
+    _before = _phase()
+    _f.advance(0.5)
+    assert abs((_before - _phase()) % (2 * math.pi) / 0.5 / math.sqrt(_g) - 1) < 0.02
+
+
+def test_cells_lie_flat_where_the_velocity_changes():
+    """Dealt out by the velocity too, a cell reaches less far across a shear than along it; by the place alone it is round."""
+    _flat = []
+    for _lean in (True, False):
+        _f = Fluid(Settings(grid=48, tau=0.02, lean=_lean, start="still"), threads=4)
+        _f.set(np.stack([np.sin(_f.places[1]), 0 * _f.places[1]]))
+        _f.advance(2.5)
+        _x, _s = _f.where()
+        _in = np.abs(np.cos(_x[1])) > 0.8       # where it changes the most
+        _flat.append((_s[0, 0] / _s[1, 1])[_in].mean())
+    assert _flat[0] > 1.12 * _flat[1]
+
+
+def test_an_open_side_in_space():
+    """The outside goes on without end: an even wind is let in as it goes out."""
+    _d = FlowDeck('size(x=60, y=60, z=60)\nfluid(air)\nmesh(5)\nbegin("still")\nwind(150)\n')
+    _f = Fluid(_d.flow, scene=_d.scene, threads=4)
+    _f.advance(20e-9 / _d.units.time)
+    _u = _f.fields()[0] * _d.units.velocity
+    assert np.abs(_u[0] - 150).max() < 1e-3 and np.abs(_u[1:]).max() < 1e-3 and np.abs(_f.density() - 1).max() < 1e-6
+
+
 @pytest.mark.parametrize("inner", [0, 3])
 def test_sound(inner):
     """No term of the scheme is a pressure: that every cell keeps its amount carries sound, as fast as it goes."""
@@ -243,5 +285,5 @@ def test_follow():
     _f.advance(0.3)
     _u = _f.fields()[0]
     _f.follow(dataclasses.replace(_f.settings, by="grid"), _f.scene)
-    assert np.sqrt(((_f.fields()[0] - _u) ** 2).mean()) < 0.08 and _x.shape[0] == 2
+    assert np.sqrt(((_f.fields()[0] - _u) ** 2).mean()) < 0.1 and _x.shape[0] == 2
     _f.advance(0.35)

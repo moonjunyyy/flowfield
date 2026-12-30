@@ -20,6 +20,7 @@ class Settings:
     equation: str = param("field", choices=("field", "newton"), help="field: velocity and heat tensor; newton: Navier-Stokes of the viscosity heat * tau")
     gas: bool = param(True, help="The density moves: each place keeps an amount of the fluid, and that amount presses as density * Theta and carries sound; without it the density is kept at 1")
     by: str = param("cells", choices=("cells", "grid"), help="cells: the gas as Gaussians of the same amount, whose mean velocity is u and whose variance is the heat; grid: what goes over the faces of places that stand still")
+    lean: bool = param(True, help="Cells are dealt out by the velocity as well as by the place, so that they lie flat where it changes")
     inner: int = param(0, choices=(0, 1, 2, 3, 4, 5), help="Directions of heat within a molecule; sound runs at sqrt((1 + 2 / (dimensions + inner)) heat), air has 5 in all")
     order: int = param(2, choices=(2, 3, 4), help="The last cumulant of the velocities that is followed: 2 Theta, 3 the flow of heat too, 4 one more; D stands for what is beyond")
     start: str = param("layers", choices=("layers", "random", "taylor-green", "still"), help="The velocity at the beginning; its mean square is 1")
@@ -43,7 +44,7 @@ class Fluid:
         """scene: what stands in the box, and how it begins where u or theta are not given (scene.Scene)."""
         self.settings, self.time, self.scene, self.solid = settings, 0.0, scene, None
         # a thread for so many places: with fewer they wait for each other longer than they work
-        self._threads = threads or min(workers(), max(1, settings.grid**settings.dimensions // 8192))
+        self._threads = threads or min(workers(), max(1, settings.grid**settings.dimensions // (512 if self.cells else 8192)))
         self._shape = (settings.grid,) * settings.dimensions
         self.places = np.meshgrid(*(np.arange(settings.grid) * SIDE / settings.grid,) * settings.dimensions, indexing="ij")
         self.grains = None
@@ -99,8 +100,7 @@ class Fluid:
             _key = _item.line if self.scene.goes(_item) else ("still", _item.given.get("heat"))
             _bodies.setdefault(_key, []).append(_item)
         self._bodies, self._laid = list(_bodies.values()), self.time
-        if _d == 2:
-            self._open()                        # first: how far in a place lies depends on where the box ends
+        self._open()                            # first: how far in a place lies depends on where the box ends
         if not _walls:
             return
         _fine = max(1, min(4 if _d == 2 else 2, (1536 if _d == 2 else 160) // _s.grid))
@@ -112,6 +112,7 @@ class Fluid:
         self._flow.walls(_solid.ravel(), len(self._bodies), _fine)
 
     def _open(self):
+        self._flow.lean(self.settings.lean)
         self._flow.sides(np.array([] if self.scene is None else self.scene.outside(self.settings.heat), float).ravel())
 
     def where(self):
@@ -148,10 +149,7 @@ class Fluid:
         """Tells the flow what stands in it now."""
         if self.cells:
             self._go_with()
-            if self.settings.dimensions == 2:
-                self._open()
-            else:
-                self._flow.ends(sum({1 << _i.given["axis"] for _i in self.scene.items if _i.kind == "open"}) if self.scene is not None else 0)
+            self._open()
         _all = self.scene and self.scene.holds(self.places, self.settings.heat, self.time)
         if _all is None:
             self.solid = self._pull = None
@@ -162,7 +160,7 @@ class Fluid:
         if self.settings.gas:                   # a wall of a gas lets nothing through; what is outside has its density
             _given = [np.where(np.isnan(_dense), _rate * SHUT, _rate), _velocity, _heat, _dense]
             if self.cells:                      # what is solid has its own; here is what the fluid passes
-                _given = [_a for _i, _a in enumerate(self.scene.holds(self.places, self.settings.heat, self.time, walls=False, sides=self.settings.dimensions == 3)) if _i != 3]
+                _given = [_a for _i, _a in enumerate(self.scene.holds(self.places, self.settings.heat, self.time, walls=False, sides=False)) if _i != 3]
         self._flow.hold(*(np.ascontiguousarray(_a, np.float64).ravel() for _a in _given))
         self._still = 0.5 * SIDE / self.settings.grid / max(np.abs(_velocity).max(), 1e-9) if self.scene.moves() else np.inf
         self._still = min(self._still, getattr(self.scene, "quick", lambda _t: np.inf)(self.time))      # what only begins to move is slow yet

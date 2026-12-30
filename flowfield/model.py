@@ -69,6 +69,7 @@ class ProgramSettings:
     equation: str = of(Settings, "equation", group="solve", names=[say("field: velocity and heat tensor", "장: 유속과 열텐서"), "Navier–Stokes"], label=say("Equation", "방정식"))
     gas: bool = of(Settings, "gas", group="medium", label=say("Compressible", "압축성"))
     by: str = of(Settings, "by", group="solve", names=[say("Gaussian cells", "가우시안 셀"), say("a grid", "격자")], label=say("Solved by", "푸는 방식"))
+    lean: bool = of(Settings, "lean", group="solve", more=True, label=say("Cells by the velocity too", "셀을 속도로도 나눔"))
     inner: int = of(Settings, "inner", group="medium", more=True, label=say("Heat within a molecule", "분자 안의 열 방향"))
     order: int = of(Settings, "order", group="solve", label=say("Cut after order", "절단 차수"))
     bath: bool = of(Settings, "bath", group="applied", label=say("Heat held from outside", "열을 밖에서 붙들기"))
@@ -267,8 +268,15 @@ def plane(fluid, show, fields=None, finer=1):
         _p = (_round - fluid.settings.heat if show == "warmth" else np.sqrt((_out**2).sum((0, 1))) / _round if show == "lopsided"
               else -(_out * _S).sum((0, 1)))
     if fluid.solid is not None:
-        _p = np.where(_between(fluid.solid[_at], finer) > 0.5, np.nan, _between(_p, finer))
+        _p = np.where(_solid(fluid, finer) if finer > 1 and fluid.cells and _d == 3 else _between(fluid.solid[_at], finer) > 0.5, np.nan, _between(_p, finer))
     return _p.T
+
+
+def _solid(fluid, finer):
+    """Where it is solid on the plane that is shown, of the shapes themselves: in space the places lie too far apart to tell."""
+    _many = fluid.settings.grid * finer
+    _p = np.meshgrid(*(np.arange(_many) * SIDE / _many,) * 2, [fluid.settings.grid // 2 * SIDE / fluid.settings.grid], indexing="ij")
+    return np.any([fluid.scene._inside(_i, list(_p), fluid.time)[..., 0] for _i in fluid.scene.items if _i.kind == "wall"], axis=0)
 
 
 def _between(a, finer):

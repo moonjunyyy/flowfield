@@ -146,18 +146,18 @@ class Scene(Shapes):
         return _rate, _velocity, _heat, _solid, _dense
 
     def outside(self, heat):
-        """What is open of the sides of the box in the plane, 10 numbers each (csrc/cells.h, sides). A wind blows through the box, so it opens the two sides that it
+        """What is open of the sides of the box, 11 numbers each (csrc/cells.h, sides). A wind blows through the box, so it opens the two sides that it
         goes through, where nothing is said of those."""
         _all = []
         for _item in self.items:
             if _item.kind == "open":
                 _g = _item.given
                 _from, _to = _g.get("span", (0.0, 1.0))
-                _all.append((_g["axis"], not _g["low"], 0.0 if _g["low"] else _g.get("end", 1.0) * SIDE, _from * SIDE, _to * SIDE, *along(_item.lead, 2), heat * _g.get("warm", 1.0), _g.get("dense", 1.0), not _g.get("fixed", False)))
+                _all.append((_g["axis"], not _g["low"], 0.0 if _g["low"] else _g.get("end", 1.0) * SIDE, _from * SIDE, _to * SIDE, *along(_item.lead, 3), heat * _g.get("warm", 1.0), _g.get("dense", 1.0), not _g.get("fixed", False)))
         for _item in self.items:
-            _v = along(_item.lead, 2) if _item.kind == "wind" else ()
-            _axis = int(abs(_v[1]) > abs(_v[0])) if _v else 0
-            if _v and all(_o[0] != _axis for _o in _all):
+            _v = along(_item.lead, 3) if _item.kind == "wind" else ()
+            _axis = max(range(3), key=lambda _a: abs(_v[_a])) if len(_v) else 0
+            if len(_v) and all(_o[0] != _axis for _o in _all):
                 _all += [(_axis, _high, SIDE * _high, 0.0, SIDE, *_v, heat, 1.0, True) for _high in (False, True)]
         return _all
 
