@@ -25,7 +25,7 @@ STARTS = ("still", "layers", "random", "taylor-green")
 
 
 class Scene(Shapes):
-    """items: wall, flow (held at a velocity), heat (held at a heat), wind."""
+    """items: wall, flow (held at a velocity), heat (held at a heat), wind, open (a side beyond which there is a gas at rest or in a wind: axis, low, dense, warm)."""
     LOW, SIDE, PERIODIC = 0.0, SIDE, True
     SHAPED, FORMULAS, LINES = ("wall", "flow", "heat"), ("u", "v", "w", "heat"), "wind, start, grains"
     WORDS = {"moving": 3, "sliding": 3, "turning": 1, "heat": 1}
@@ -110,20 +110,24 @@ class Scene(Shapes):
         return _h
 
     def holds(self, places, heat, time=0.0, walls=True):
-        """walls: those too, else only what the fluid passes. rate, velocity, heat (not a number where it is kept) what is solid (0 .. 1) and where a wind comes in, of the lines at this time; None: nothing."""
+        """walls: those too, else only what the fluid passes. rate, velocity, heat (not a number where it is kept) what is solid (0 .. 1) and the density where the box is open (else not a number), of the lines at this time; None: nothing."""
         if not self.items:
             return None
         _d, _shape = len(places), places[0].shape
-        _rate, _velocity, _heat, _solid, _blown = np.zeros(_shape), np.zeros((_d, *_shape)), np.full(_shape, np.nan), np.zeros(_shape), np.zeros(_shape, bool)
+        _rate, _velocity, _heat, _solid, _dense = np.zeros(_shape), np.zeros((_d, *_shape)), np.full(_shape, np.nan), np.zeros(_shape), np.full(_shape, np.nan)
         for _item in self.items:
             if _item.kind == "wall" and not walls:
                 continue
-            if _item.kind == "wind":
+            _outside = np.nan
+            if _item.kind in ("wind", "open"):  # what comes near this side becomes as it is outside
                 _v = along(_item.lead, _d)
-                _axis = int(np.argmax(np.abs(_v)))
+                _axis = _item.given["axis"] if _item.kind == "open" else int(np.argmax(np.abs(_v)))
+                _low = _item.given["low"] if _item.kind == "open" else _v[_axis] > 0
                 _x = places[_axis] / SIDE
-                _x = (_x if _v[_axis] > 0 else (1 - _x) % 1) / BAND
-                _part, _pull, _moved, _held = np.where(_x < 1, np.sin(np.pi * np.clip(_x, 0, 1)) ** 2, 0), BLOWN, np.array(_v)[(...,) + (None,) * _d], heat
+                _x = (_x if _low else (_item.given.get("end", 1.0) - _x) % 1) / BAND
+                _shape_ = np.cos(np.pi / 2 * np.clip(_x, 0, 1)) if _item.kind == "open" else np.sin(np.pi * np.clip(_x, 0, 1))
+                _part, _pull, _moved = np.where(_x < 1, _shape_ ** 2, 0), BLOWN, np.array(_v)[(...,) + (None,) * _d]
+                _held, _outside = heat * _item.given.get("warm", 1.0), _item.given.get("dense", 1.0)
             else:
                 _part = self.share(_item, places, time)
                 _pull = STIFF
@@ -138,8 +142,19 @@ class Scene(Shapes):
             _rate = np.where(_over, _here, _rate)
             _velocity = np.where(_over, _moved, _velocity)
             _heat = np.where(_over, _held, _heat)
-            _blown = np.where(_over, _item.kind == "wind", _blown)
-        return _rate, _velocity, _heat, _solid, _blown
+            _dense = np.where(_over, _outside, _dense)
+        return _rate, _velocity, _heat, _solid, _dense
+
+    def goes(self, item):
+        """Whether it, or its surface, has a velocity of its own."""
+        return any(_k in item.given for _k in ("moving", "turning", "sliding"))
+
+    def placed(self, item, point, time):
+        """Where a point of what stands there, that is at (x, y) as the text has it, is at a time."""
+        _middle = np.array(self.middle(item))
+        _a, _way = item.given.get("turning", 0) * time, np.asarray(point, float) - _middle
+        _c, _s = math.cos(_a), math.sin(_a)
+        return _middle + np.array(along(item.given.get("moving", ()), 2)) * time + [_c * _way[0] - _s * _way[1], _s * _way[0] + _c * _way[1]]
 
     def _moved(self, item, places, time):
         """The velocity its surface has at each place."""

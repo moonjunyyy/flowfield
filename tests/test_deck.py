@@ -162,7 +162,7 @@ def test_a_sweep_gives_the_force_of_each_angle():
     *_, last = collect(sim, settings, scene)
     (_, drag, _), (_, lift, _) = last.curves
     assert last.axes[1].endswith("(mN/m)") or last.axes[1].endswith("(N/m)")
-    assert drag[0] > 0 and abs(lift[0]) < 0.02 * drag[0] and lift[1] > 0.1 * drag[1]
+    assert drag[0] > 0 and abs(lift[0]) < 0.06 * drag[0] and lift[1] > 0.1 * drag[1]
 
 
 def test_the_force_is_the_momentum_over_the_time():

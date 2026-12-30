@@ -498,6 +498,20 @@ Cells_hold
 }
 
 PyObject*
+Cells_ends
+(CellsObject *self, PyObject *axes)
+{
+    const long bits = PyLong_AsLong(axes);
+    if (bits == -1 && PyErr_Occurred()) return NULL;
+    return guarded([&]
+    {
+        alone(self, [&] { self->gas->ends(static_cast<int>(bits)); });
+        Py_INCREF(Py_None);
+        return Py_None;
+    });
+}
+
+PyObject*
 Cells_carry
 (CellsObject *self, PyObject *other)
 {
@@ -580,8 +594,8 @@ Cells_measure
         alone(self, [&] { m = self->gas->measure(); });
         PyObject* const all = described(m, self->gas->turns);
         if (!all) return all;
-        for (const auto& [name, value] : {std::pair{"least_density", m.least_density}, {"most_density", m.most_density}, {"mach", m.mach}, {"held_back", m.held_back}, {"amount", m.kept[0]}, {"along_x", m.kept[1]},
-                                         {"along_y", m.kept[2]}, {"along_z", m.kept[3]}, {"passed", m.passed}})
+        for (const auto& [name, value] : {std::pair{"least_density", m.least_density}, {"most_density", m.most_density}, {"mach", m.mach}, {"held_back", m.held_back}, {"uneven", m.uneven}, {"amount", m.kept[0]}, {"along_x", m.kept[1]},
+                                         {"along_y", m.kept[2]}, {"along_z", m.kept[3]}})
         {
             PyObject* const number = PyFloat_FromDouble(value);
             const bool wrong = !number || PyDict_SetItemString(all, name, number) < 0;
@@ -593,19 +607,32 @@ Cells_measure
 }
 
 PyObject*
-Cells_arrange
+Cells_walls
 (CellsObject *self, PyObject *args)
 {
     PyObject* solid;
-    int fine;
-    if (!PyArg_ParseTuple(args, "Oi", &solid, &fine)) return NULL;
+    int bodies, fine;
+    if (!PyArg_ParseTuple(args, "Oii", &solid, &bodies, &fine)) return NULL;
     return guarded([&]
     {
-        if (fine < 1) throw std::invalid_argument("fine is 1 or more");
-        Py_ssize_t many = numbers(*self->gas, 1);
+        if (fine < 1 || bodies < 0) throw std::invalid_argument("fine is 1 or more");
+        Py_ssize_t many = numbers(*self->gas, bodies);
         for (int a = 0; a < self->gas->law.dimensions; a++) many *= fine;
         const Given a(solid, many);
-        alone(self, [&] { self->gas->arrange(a.data, fine); });
+        alone(self, [&] { self->gas->walls(a.data, bodies, fine); });
+        Py_INCREF(Py_None);
+        return Py_None;
+    });
+}
+
+PyObject*
+Cells_bodies
+(CellsObject *self, PyObject *poses)
+{
+    return guarded([&]
+    {
+        const Given a(poses, static_cast<Py_ssize_t>(self->gas->standing()) * (4 * self->gas->law.dimensions + 3));
+        if (a.data) alone(self, [&] { self->gas->bodies(a.data); });
         Py_INCREF(Py_None);
         return Py_None;
     });
@@ -617,27 +644,10 @@ Cells_places
 {
     return guarded([&]
     {
-        const Py_ssize_t d = self->gas->law.dimensions, one = self->gas->fluid(), two = self->gas->solid();
-        PyObject *const fluid = bytes(one * d), *const width = bytes(one), *const solid = bytes(two * d);
-        alone(self, [&] { self->gas->places(numbers_in(fluid), numbers_in(width), numbers_in(solid)); });
-        return Py_BuildValue("NNN", fluid, width, solid);
-    });
-}
-
-PyObject*
-Cells_bodies
-(CellsObject *self, PyObject *args)
-{
-    PyObject *velocity, *spin, *heat;
-    if (!PyArg_ParseTuple(args, "OOO", &velocity, &spin, &heat)) return NULL;
-    return guarded([&]
-    {
-        const Py_ssize_t many = self->gas->solid();
-        const Given a(velocity, many * self->gas->law.dimensions), b(spin, many * 3), c(heat, many);
-        if (!(a.data && b.data && c.data)) throw std::invalid_argument("what is solid has a velocity, a spin and a heat");
-        alone(self, [&] { self->gas->bodies(a.data, b.data, c.data); });
-        Py_INCREF(Py_None);
-        return Py_None;
+        const Py_ssize_t many = self->gas->many();
+        PyObject *const middle = bytes(many * self->gas->law.dimensions), *const variance = bytes(many * self->gas->pairs);
+        alone(self, [&] { self->gas->places(numbers_in(middle), numbers_in(variance)); });
+        return Py_BuildValue("NN", middle, variance);
     });
 }
 
@@ -667,16 +677,17 @@ PyMethodDef Cells_methods[] =
 {
     {"set",          (PyCFunction)Cells_set,          METH_VARARGS, "(density, u, Theta), flat; None: 1, still, the heat of the law."},
     {"carry",        (PyCFunction)Cells_carry,        METH_O,       "Begins with what is in other cells of the same lattice."},
-    {"hold",         (PyCFunction)Cells_hold,         METH_VARARGS, "(rate, velocity, heat, density), flat: what stands in the gas; a heat or a density that is no number is kept. None: nothing."},
+    {"hold",         (PyCFunction)Cells_hold,         METH_VARARGS, "(rate, velocity, heat, density), flat: what the gas passes; a heat or a density that is no number is kept. None: nothing."},
     {"get",          (PyCFunction)Cells_get,          METH_NOARGS,  "(density, u, d_j u_i, Theta) as bytearrays."},
     {"step",         (PyCFunction)Cells_step,         METH_VARARGS, "(dt, how many)"},
     {"longest_step", (PyCFunction)Cells_longest_step, METH_NOARGS,  "A time step that is stable now and follows tau."},
     {"kick",         (PyCFunction)Cells_kick,         METH_O,       "Momentum [d][places], flat, given at once."},
     {"push",         (PyCFunction)Cells_push,         METH_NOARGS,  "The momentum given to what stands in the gas since the last time."},
     {"measure",      (PyCFunction)Cells_measure,      METH_NOARGS,  "Means over the box and the farthest values."},
-    {"arrange",      (PyCFunction)Cells_arrange,      METH_VARARGS, "(solid, fine): lays the cells about what is solid (1 on a lattice so many times finer, or None); what they held is gone."},
-    {"places",       (PyCFunction)Cells_places,       METH_NOARGS,  "(places, widths, places of the cells in what is solid) as bytearrays."},
-    {"bodies",       (PyCFunction)Cells_bodies,       METH_VARARGS, "(velocity [each][d], spin [each][3], heat [each]; no number: none given) of the cells in what is solid."},
+    {"walls",        (PyCFunction)Cells_walls,        METH_VARARGS, "(solid [bodies][lattice so many times finer], bodies, fine): what throws the gas back; None: nothing."},
+    {"bodies",       (PyCFunction)Cells_bodies,       METH_O,       "Of each body: the middle about which it turned [d], where that is now [d], the angle, its velocity [d], its turning, how its surface slides [d], its heat."},
+    {"ends",         (PyCFunction)Cells_ends,         METH_O,       "Bit a: what goes out of the box on that axis is gone, instead of coming in at the other side."},
+    {"places",       (PyCFunction)Cells_places,       METH_NOARGS,  "(middles [each][d], variances of the places [each][pairs]) as bytearrays."},
     {NULL, NULL, 0, NULL} /* sentinel */
 };
 

@@ -6,24 +6,36 @@
 namespace flowfield {
 
 /*
-The gas of gas.h without a grid. The fluid is a number of Gaussian cells that stays the same. A cell is a Gaussian of the place and of the
-velocity: an amount m, its middle x and width s, the mean velocity u and how it changes with the place, the spread Theta (and what is after it).
+The gas without a grid, and without a pressure. It is a number of cells, and every cell is the same amount m of it: a Gaussian of the place and of the velocity,
 
-A place belongs to the cells in the measure in which each explains it,
+    middle x, u        variance  | S   C     |      S: how wide it lies;  C / S: how its velocity changes across it;
+                                 | C^T Theta |      Theta: how its velocities are spread. That is its heat, and nothing else is.
 
-    share_i(x) = G(x - x_i, s_i) / sum of all G ,
+What the fluid is at a place is the sum of the Gaussians there: the density, the mean of the velocities, and their variance.
 
-and what the fluid is there is what they say, by their shares. With a share as the weight, what a cell keeps changes by what goes over to each other,
+A step is two things.
 
-    d/dt (m, m u, m (u u + Theta))_i = - sum_j flux_ij . A_ij ,        A_ij = - A_ji = the integral of (share_i grad share_j - share_j grad share_i) :
+  They fly. Every velocity goes straight on: x + t u, S + t (C + C^T) + t^2 Theta, C + t Theta, exactly. A cell that is warm gets wide.
 
-A_ij is what two Gaussians that lie over each other have of a face. A cell goes with its velocity, so of the amount nothing goes over: each keeps its own,
-and presses on the others with rho Theta, rho being m over the room it has among them. That is all the pressure there is.
+  They are fitted anew. What there is then is told again by as many cells of the same amount: each piece w_q of it goes to the cells that explain it,
 
-After every step the cells are laid anew, their number the same: each goes a little to where they explain the fluid best (evenly about each other), and
-its width follows the room that it has. What is explained by another cell afterwards goes over to it, and out of the first: nothing is lost.
+      w_qk = a_q b_k G_k(x_q),     sum over k = w_q,     sum over q = m ,
 
-What stands in the box is filled with cells too, which move with it and hold no fluid. They let nothing through, and take what presses and rubs on them.
+  so nothing is lost and every cell has its amount, no more and no less: b_k is what that takes. A cell then is the mean and the variance of what it has got,
+
+      u_k = mean of v,    Theta_k = mean of (v - u_k)(v - u_k)^T + Theta of the pieces .
+
+  Pieces of unlike velocities in one cell are heat. Cells that lie close and fly apart hand on their velocity to those that have the room: that every one
+  has to keep its amount is what presses. There is no term for it.
+
+What is fitted at rest and has not changed must not change by it, so what a fit alone does to the cells before they fly is taken off again, but for a small
+share (`FIRM`) of it, by which they stay near what they should be.
+
+A cell before a wall is there behind it too, as the wall shows it: what the image gets of a piece is the cell's own, at the mirrored place and with the
+velocity turned round about the wall's. So a cell at a wall is asked for its amount from both sides, as any other. What a wall takes by the turning is the
+force on it.
+
+An open side draws what comes near it to what is outside: its velocity, its heat, and its density, for which whole cells come and go. A cell that goes out there is gone.
 
 The numbers of a lattice (`law.grid` places a side) are only how it begins and how it is looked at.
 */
@@ -31,7 +43,7 @@ struct CellsMeasure : Measure
 {
     double least_density = 1e300, most_density = 0, mach = 0, held_back = 0;
     double kept[4] = {};                                    // the means over the box of the amount and the momentum
-    double passed = 0;                                      // the part of the amount that laying the cells anew has passed on, in a unit of time
+    double uneven = 0;                                      // the most that a cell's amount was off in the last fit, before the next takes it up
 };
 
 class Cells
@@ -39,36 +51,35 @@ class Cells
 public:
     Cells(const Law& law, int inner, int threads);
     ~Cells();
-    // solid: [grid * fine]..: 1 where it is, or null. Lays the cells; what they held is gone
-    void arrange(const double* solid, int fine);
+    // solid: [bodies][grid * fine]..: 1 where each is, or null; the places of a body are those at its pose at the beginning
+    void walls(const double* solid, int bodies, int fine);
+    // where each body is now, against that: the middle about which it turned and where that is now [d] each, the angle; and v [d], turning, how its
+    // surface slides besides [d], heat (not a number: none)
+    void bodies(const double* poses);
     void set(const double* density, const double* u, const double* theta);
     void get(double* density, double* u, double* gradient, double* theta);
-    void hold(const double* rate, const double* velocity, const double* heat, const double* density);       // as of a Gas, of what lets the fluid through
-    void bodies(const double* velocity, const double* spin, const double* heat);    // of the cells of what is solid: [each][dimensions], [each][3], [each]
+    void hold(const double* rate, const double* velocity, const double* heat, const double* density);     // of what the fluid passes; density: where it is open
+    void ends(int axes);                                    // bit a: what goes out of the box on that axis is gone
     void carry(const Cells& from);
     void kick(const double* momentum);
     void step(double dt, int count);
     double longest_step();
     CellsMeasure measure();
     void push(double* out);
-    long fluid() const, solid() const;                      // how many cells
-    void places(double* fluid, double* width, double* solid) const;     // [each][dimensions], [each], [each][dimensions]
+    long many() const;
+    int standing() const;                                   // how many bodies
+    void places(double* middle, double* variance) const;    // [each][d], [each][pairs]
     int turns = 0;
     const State state;
     const Law& law;
-    const int inner, pairs, values;
+    const int inner, pairs;
 
 private:
     struct Parts;
-    void near();                                            // who is near whom
-    void shares();                                          // rooms, slopes and faces
-    void slopes();
-    void rates();
-    void held(double time);
     void cut(double time);
+    void held(double time);
+    void exchange(double time);
     void drive(double time);
-    void carried(double time);
-    void widths();
     std::unique_ptr<Parts> own;
 };
 

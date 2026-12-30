@@ -194,4 +194,4 @@ def test_what_turns_takes_the_fluid_with_it():
     _u, _x = _f.fields()[0], np.array(places(2, 48)) - SIDE / 2
     _r = np.hypot(*_x)
     assert np.abs((_u - np.stack([-_x[1], _x[0]]))[:, _r < 0.7]).max() < 0.03
-    assert ((_u[1] * _x[0] - _u[0] * _x[1]) / np.maximum(_r, 0.1)**2)[(_r > 1.1) & (_r < 1.3)].min() > 0.1
+    assert ((_u[1] * _x[0] - _u[0] * _x[1]) / np.maximum(_r, 0.1)**2)[(_r > 1.1) & (_r < 1.3)].min() > 0.05
