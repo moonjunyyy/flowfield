@@ -9,7 +9,7 @@ import types
 import numpy as np
 from m00nny_utils.simulator import program
 from m00nny_utils.simulator.action import Motion
-from m00nny_utils.simulator.deck import Deck, DeckError
+from m00nny_utils.simulator.deck import Deck, DeckError, pair
 from m00nny_utils.simulator.help import Help
 from m00nny_utils.simulator.program import Example, Simulator, Tool
 from m00nny_utils.simulator.sweep import Measure
@@ -24,14 +24,15 @@ from .fluid import Settings as FluidSettings
 from .grains import Kind
 from .model import VIEWS, Flowfield, ProgramSettings, Story
 from .scene import SIDE, STARTS, Scene
-from .units import GASES, Units
+from .tree import FlowTree
+from .units import GASES, SCALES, USUAL, Units
 
 DENSITY = {"silica": 2200.0, "gold": 19300.0, "silver": 10490.0, "cnt": 1400.0, "cdse": 5820.0, "cds": 4830.0, "zns": 4090.0, "alumina": 3950.0, "polymer": 1200.0, "cmc": 1590.0,
            "pvp": 1200.0, "water": 997.0}       # kg/m^3, of the bulk; a thread of tubes is taken as 1400
 HEAT = 2.0                                      # the variance of the velocities in the numbers of the equation
 GRIDS = FluidSettings.__dataclass_fields__["grid"].metadata["choices"]
 
-_TOP = say("# µm, m/s, K. Ctrl+Enter runs it.\n", "# 단위 µm, m/s, K. Ctrl+Enter 로 실행\n")
+_TOP = say("# Ctrl+Enter runs it.\n", "# Ctrl+Enter 로 실행\n") + 'units(length="µm", time="ns", velocity="m/s", temperature="K", pressure="atm")\n'
 EXAMPLES = {_k: Example(_n, _t and _TOP + _t, glyphs.example(_g)) for _k, _g, _n, _t in (
     ("ball", "ball", say("cylinder", "원기둥"), """size(x=60, y=60)
 fluid(air)
@@ -50,7 +51,7 @@ wind(100)
 """),
     ("flap", "paddle", say("wing and flap", "날개와 플랩"), """size(x=100, y=100)
 fluid(air)
-mesh(0.6)
+mesh(1.5)
 
 polygon("wing", [(20, 50), (26, 53.5), (36, 54), (52, 51), (52, 49.5), (30, 48.5)], round=0.8)
 polygon("flap", [(53.5, 50.5), (66, 48.5), (54, 48.5)], round=0.4)
@@ -100,7 +101,7 @@ GROUPS = {
         'tilt("wing", -8)\nmove("post", velocity=(50, 0))\nturn("blade", 3.5)\n' + say("Tilted by degrees; moving, m/s; turning, turns in a µs.", "기울임(도), 움직임(m/s), 회전(µs 에 몇 바퀴)."),
         'action("flap", key="f", turn=-30, about=(53.5, 49.5), over=80)\naction("up", ["a", "b"], key="u", move=(0, 5), at=200)\n' + say("A part that moves at a key or a button, and back at the next press: degrees about a hinge, or µm; over: ns that it takes; at: ns when it begins by itself. turn and move may be functions of the time: turn=lambda t: 20*sin(t/50).", "키나 단추로 움직이고 다시 누르면 돌아오는 부품: 경첩 둘레로 몇 도, 또는 몇 µm. over 는 걸리는 ns, at 은 저절로 시작하는 ns. turn 과 move 는 시간의 함수도 됩니다: turn=lambda t: 20*sin(t/50)."),
         "wind(200)\nwind((200, 20))\n" + say("What comes in, m/s.", "들어오는 바람, m/s."),
-        'edge("all", "open")\nedge("top", "wall", temperature=350)\nedge("right", "open", pressure=1.2, temperature=300)\n' + say("The sides of the box: a wall throws back, an open side draws what comes near to what is outside; where nothing is said it goes on at the other side.", "상자의 변: wall 은 되돌리고, open 은 가까이 온 것을 바깥의 압력과 온도로 끌어당깁니다. 적지 않은 변은 반대쪽으로 이어집니다."),
+        'edge("all", "open")\nedge("top", "wall", temperature=350)\nedge("left", "open", along=(20, 40), pressure=1.5)\nedge("right", "open", pressure=1)\n' + say("The sides of the box: a wall throws back; beyond an open side the same goes on without end, and as much comes in as goes out, or, with a pressure, what that sends. along: a part of a side, the rest is a wall; one of a higher pressure is a source. A wind opens the two sides that it goes through. Where nothing is said it goes on at the other side.", "상자의 변: wall 은 되돌립니다. open 은 바깥에 같은 상태가 끝없이 이어진 것으로, 나간 만큼 들어오고 pressure 를 적으면 그 압력이 보내는 만큼 들어옵니다. along 은 변의 한 구간이고 나머지는 벽입니다. 압력이 높은 구간은 유량 공급원이 됩니다. wind 를 적으면 바람이 지나는 두 변이 열립니다. 적지 않은 변은 반대쪽으로 이어집니다."),
         'temperature("wire", 600)\nheater("spot", 900, x=(10, 14), y=(28, 32))\n' + say("K, of a solid, or of a place that the fluid passes.", "K. 물체의 온도, 또는 유체가 지나가는 데우는 자리."),
         'grains(120, silica, diameter=1.2)\ngrains("2%", cnt, diameter=0.5, length=5)\ngrains(50, 2500, diameter=2)\n' + say("Balls, or rods where they have a length: how many or what part, of what (or its density, kg/m³), µm. ", "공, length 를 주면 막대. 개수나 채운 비율, 재료(또는 밀도 kg/m³), µm. ") + ", ".join(DENSITY),
         'begin("random")\nbegin(lambda x, y: (100*np.sin(2*pi*y/60), 0*x))\n' + say("The velocity at the beginning: still, layers, random, taylor-green, or m/s at each place.", "처음 속도: still, layers, random, taylor-green, 또는 자리마다의 m/s."),
@@ -122,7 +123,7 @@ class Built(Scene):
         self.bodies = {}
         self.speed = None                       # the deck's velocity at the beginning
         self._posed = {}                        # of what moves at a key, where it was the last time
-        self.motions = {_a.name: Motion(_a, 1e-9 / deck.units.time) for _a in deck.actions}
+        self.motions = {_a.name: Motion(_a, deck.per["time"] / deck.units.time, deck.called["length"]) for _a in deck.actions}
 
     def put(self, kind, region, lead=(), **given):
         _b = region.bounds()
@@ -198,10 +199,10 @@ class Built(Scene):
             _v[1] += (_vy + _w * (_x - _hx - _dx)) / self.ell
         return _v
 
-    def holds(self, places, heat, time=0.0, walls=True):
+    def holds(self, places, heat, time=0.0, walls=True, sides=True):
         for _m in self.motions.values():
             _m.step(time)
-        return super().holds(places, heat, time, walls)
+        return super().holds(places, heat, time, walls, sides)
 
     def moves(self):
         return super().moves() or bool(self.motions)
@@ -229,11 +230,12 @@ class Built(Scene):
 
 class FlowDeck(Deck):
     """After it has run: flow (the settings of the equation), scene, units, ell (µm of a length of 1), high (what part of the square the box is)."""
-    WORDS = (*Deck.WORDS, "fluid", "wind", "edge", "temperature", "heater", "move", "turn", "grains", "begin", "mesh", "run", "model", "action")
+    WORDS = (*Deck.WORDS, "units", "fluid", "wind", "edge", "temperature", "heater", "move", "turn", "grains", "begin", "mesh", "run", "model", "action")
     NAMES = {**{_g: _g for _g in GASES}, **{_m: _m for _m in DENSITY}}
     PLAIN = "solid"
     LOW, SIDE = 0.0, SIDE
     HELP = {
+        "units": Help('units(length="‹µm›", time="‹ns›")', say("What the numbers of the script are in; it comes first.", "스크립트의 숫자가 무슨 단위인지. 맨 앞에 옵니다."), **{_k: ", ".join(_v) for _k, _v in SCALES.items()}),
         "size": Help("size(x=‹60›, y=‹60›)", say("The box, µm. What leaves on one side comes in on the other; one that is lower than long is a channel.", "계산할 크기, µm. 한쪽으로 나가면 반대쪽에서 들어오고, 길이보다 낮으면 위아래가 벽입니다."), x=say("µm, or (from, to)", "µm, 또는 (어디부터, 어디까지)"), y=say("µm, or (from, to)", "µm, 또는 (어디부터, 어디까지)"), z=say("µm; with it three-dimensional", "µm. 주면 3차원")),
         "region": Help('region("‹wall›", x=(‹0›, ‹10›), y=(‹0›, ‹5›))', say("Something solid, from where to where, µm.", "단단한 것. 어디부터 어디까지, µm."), name=say("a name in quotation marks", "따옴표로 이름"), x=say("(from, to); left out: all of it", "(어디부터, 어디까지). 빼면 끝까지"), y=say("(from, to)", "(어디부터, 어디까지)"), z=say("(from, to)", "(어디부터, 어디까지)"), round=say("the radius of its corners, µm", "모서리의 반지름, µm")),
         "circle": Help('circle("‹post›", at=(‹15›, ‹30›), diameter=‹8›)', say("A solid round one, µm.", "단단한 둥근 것, µm."), name=say("a name in quotation marks", "따옴표로 이름"), at=say("(x, y) of its middle", "가운데 (x, y)"), diameter="µm", z=say("(from, to)", "(어디부터, 어디까지)")),
@@ -242,7 +244,7 @@ class FlowDeck(Deck):
         "drawing": Help('drawing("‹mark›", file="‹wing.svg›", x=(‹20›, ‹60›), y=‹40›)', say("The shape of a picture or an SVG, solid.", "그림이나 SVG 의 형상을 단단한 것으로."), file=say("a PNG or an SVG beside the script", "스크립트 옆의 PNG 나 SVG"), x=say("(from, to)", "(어디부터, 어디까지)"), y=say("where its lowest is", "아래 끝의 자리")),
         "fluid": Help("fluid(‹air›)", say("Which gas.", "어떤 기체인지."), gas=", ".join(GASES), temperature="K", pressure=say("atmospheres", "기압")),
         "wind": Help("wind(‹200›)", say("What comes in, m/s.", "들어오는 바람, m/s."), speed=say("m/s, or (along x, along y)", "m/s, 또는 (x 쪽, y 쪽)")),
-        "edge": Help('edge("‹right›", "‹open›")', say("What is at a side of the box: a wall, or the air outside.", "상자의 한 변: 벽(거울), 또는 바깥의 공기(완화)."), side='"left", "right", "bottom", "top", "front", "back", "all"', kind=say('"wall" throws the gas back; "open" draws it to what is outside; "around" goes on at the other side', '"wall" 은 되돌리고, "open" 은 바깥의 값으로 끌어당기고, "around" 는 반대쪽으로 이어집니다'), temperature=say("K; of the wall, or outside", "K. 벽의, 또는 바깥의 온도"), pressure=say("atmospheres, outside", "바깥의 기압"), speed=say("m/s, outside; the wind, if there is one", "바깥의 바람, m/s. 안 적으면 wind 를 따릅니다")),
+        "edge": Help('edge("‹right›", "‹open›")', say("What a side of the box is: closed, open, or going on at the other side; of all of it or a part.", "상자의 한 변, 또는 그 한 구간: 닫힘(벽), 열림(바깥이 끝없이 이어짐), 반대쪽으로 이어짐."), side='"left", "right", "bottom", "top", "front", "back", "all"', kind=say('"wall" throws the gas back; "open": beyond it the same goes on without end, and as much comes in as goes out, or, with a pressure, what that sends; "around" goes on at the other side', '"wall" 은 되돌리고, "open" 은 바깥에 같은 상태가 끝없이 이어져 나간 만큼 들어오고(pressure 를 적으면 그 압력이 보내는 만큼), "around" 는 반대쪽으로 이어집니다'), temperature=say("K; of the wall, or outside", "K. 벽의, 또는 바깥의 온도"), pressure=say("atmospheres, outside", "바깥의 기압"), speed=say("outside; the wind, if there is one", "바깥의 바람. 안 적으면 wind 를 따릅니다"), along=say("(from, to) along the side: only that part of it; the rest is a wall. One of a higher pressure is a source", "변을 따라 (어디부터, 어디까지). 그 구간만이고 나머지는 벽. 압력이 높은 구간은 공급원이 됩니다")),
         "temperature": Help('temperature("‹wire›", ‹600›)', say("How warm a solid is held.", "물체를 붙들어 두는 온도."), name=say("which", "무엇을"), kelvin="K"),
         "heater": Help('heater("‹spot›", ‹600›, x=(‹10›, ‹14›), y=(‹28›, ‹32›))', say("A warm place that the fluid passes.", "유체가 지나가는 데우는 자리."), name=say("a name in quotation marks", "따옴표로 이름"), kelvin="K", x=say("(from, to)", "(어디부터, 어디까지)"), y=say("(from, to)", "(어디부터, 어디까지)"), at="(x, y)", diameter="µm"),
         "move": Help('move("‹post›", velocity=(‹50›, ‹0›))', say("Goes on moving, from the beginning.", "처음부터 계속 움직입니다."), name=say("which", "무엇을"), velocity="m/s, (x, y)"),
@@ -268,10 +270,26 @@ class FlowDeck(Deck):
         self.at_kelvin, self.atmospheres = 300.0, 1.0
         self.gas, self.winds, self.warm, self.heaters, self.moving, self.turning, self.sown = "air", [], {}, [], {}, {}, []
         self.start, self.step, self.until, self.how = None, None, None, {}
-        self.edges, self.asked = {}, set()
+        self.edges, self.parts_of, self.asked = {}, {}, set()
+        self.called, self.per = dict(USUAL), {_k: SCALES[_k][_v] for _k, _v in USUAL.items()}
         super().__init__(*_, **__)
 
     # ── what a script says ──
+
+    def units(self, length=None, time=None, velocity=None, temperature=None, pressure=None, rotation=None):
+        if self.sizes or self.regions or self.warm or self.winds or self.edges:
+            raise DeckError(say("units(..) comes before what is said in them", "units(..) 는 그 단위로 적은 것들보다 앞에 와야 합니다"))
+        for _what, _name in {"length": length, "time": time, "velocity": velocity, "temperature": temperature, "pressure": pressure, "rotation": rotation}.items():
+            if _name is None:
+                continue
+            _name = {"um": "µm", "us": "µs", "C": "°C", "1/us": "1/µs"}.get(_name, _name).replace("μ", "µ")      # the two letters mu
+            if _name not in SCALES[_what]:
+                raise DeckError(say(f"{_what}: one of ", f"{_what} 은(는) 이 중 하나입니다: ") + ", ".join(SCALES[_what]))
+            self.called[_what], self.per[_what] = _name, SCALES[_what][_name]
+
+    def said(self, value, what):
+        """A value of the script with its unit."""
+        return f"{value:.3g} {self.called[what]}"
 
     def size(self, x, y=None, z=None):
         super().size(x, x if y is None else y, z)
@@ -279,7 +297,8 @@ class FlowDeck(Deck):
     def things(self):
         return [*self.regions, *(_r for _r, _ in self.heaters)]
 
-    def fluid(self, gas, temperature=300.0, pressure=1.0):
+    def fluid(self, gas, temperature=None, pressure=None):
+        temperature, pressure = 300.0 if temperature is None else self._kelvin(temperature), 1.0 if pressure is None else pressure * self.per["pressure"]
         if gas not in GASES:
             raise DeckError(say("a fluid is one of ", "유체는 이 중 하나입니다: ") + ", ".join(GASES))
         if not 100 <= temperature <= 3000 or not pressure > 0:
@@ -297,7 +316,7 @@ class FlowDeck(Deck):
             raise DeckError(say("a wind has a speed, m/s: wind(200) or wind((200, 20))", "바람에는 속도가 있어야 합니다, m/s: wind(200) 또는 wind((200, 20))"))
         self.winds.append(_v)
 
-    def edge(self, side, kind="open", temperature=None, pressure=None, speed=None):
+    def edge(self, side, kind="open", temperature=None, pressure=None, speed=None, along=None):
         if side not in (*EDGES, "all") or kind not in ("wall", "open", "around"):
             raise DeckError(say('as in: edge("right", "open") or edge("top", "wall", temperature=350); the sides are ', '이렇게 씁니다: edge("right", "open") 또는 edge("top", "wall", temperature=350). 변의 이름: ') + ", ".join((*EDGES, "all")))
         if kind != "open" and (pressure is not None or speed is not None) or kind == "around" and temperature is not None:
@@ -305,9 +324,15 @@ class FlowDeck(Deck):
         if pressure is not None and not pressure > 0:
             raise DeckError(say("a pressure is above 0", "압력은 0보다 커야 합니다"))
         _v = None if speed is None else tuple(map(float, speed)) if isinstance(speed, (tuple, list)) else (float(speed),)
+        if along is not None and (side == "all" or kind == "around"):
+            raise DeckError(say('a part is of one side, and is a wall or open: edge("left", "open", along=(10, 20))', '구간은 변 하나의 wall 이나 open 에만 씁니다: edge("left", "open", along=(10, 20))'))
         self.asked.add(side)
+        _what = (kind, None if temperature is None else self._kelvin(temperature), None if pressure is None else pressure * self.per["pressure"], _v)
+        if along is not None:                   # what no part is said of is a wall, or what the whole side is said to be
+            self.parts_of.setdefault(side, []).append((pair(along, "along"), _what))
+            return
         for _side in EDGES if side == "all" else (side,):
-            self.edges[_side] = (kind, None if temperature is None else self._kelvin(temperature), pressure, _v)
+            self.edges[_side] = _what
 
     def temperature(self, name, kelvin):
         self.named(name)
@@ -323,8 +348,9 @@ class FlowDeck(Deck):
         self.heaters.append((self.regions[0], self._kelvin(kelvin)))
         self.regions = _solid
 
-    @staticmethod
-    def _kelvin(value):
+    def _kelvin(self, value):
+        _by, _zero = self.per["temperature"]
+        value = value * _by + _zero
         if not value > 0:
             raise DeckError(say("a temperature is above 0 K", "온도는 0 K 보다 높아야 합니다"))
         return float(value)
@@ -387,41 +413,63 @@ class FlowDeck(Deck):
         self.side, self.ell = _side, _side / SIDE
         _gas = GASES[self.gas]
         _speed = math.sqrt(_gas.constant * self.at_kelvin / HEAT)
-        _diffusion = _gas.viscous(self.at_kelvin, self.atmospheres) / (self.ell * 1e-6 * _speed)
-        _usual, _most = (128, 512) if "z" not in _long else (48 if self.how.get("by", "cells") == "cells" else 64, 128)
+        _diffusion = _gas.viscous(self.at_kelvin, self.atmospheres) / (self.ell * self.per["length"] * _speed)
+        _usual, _most = (64 if self.how.get("by", "cells") == "cells" and self.how.get("equation", "field") == "field" and self.how.get("order", 2) == 2 and self.how.get("gas", True) else 128, 512) if "z" not in _long else (48 if self.how.get("by", "cells") == "cells" else 64, 128)
         _wanted = _side / self.step if self.step else _usual
         _grid = next((_g for _g in GRIDS if _g >= _wanted - 1e-6), None)
         if _grid is None or _grid > _most:
-            raise DeckError(say(f"so small a cell makes {_wanted:.0f} along a side; {_most} is the most here, a cell of {_side / _most:.3g} µm", f"칸이 너무 작아 한 변에 {_wanted:.0f}개가 됩니다. 여기서는 {_most}개까지, 칸 {_side / _most:.3g} µm 까지입니다"))
+            raise DeckError(say(f"so small a cell makes {_wanted:.0f} along a side; {_most} is the most here, a cell of {self.said(_side / _most, 'length')}", f"칸이 너무 작아 한 변에 {_wanted:.0f}개가 됩니다. 여기서는 {_most}개까지, 칸 {self.said(_side / _most, 'length')} 까지입니다"))
         self.flow = ProgramSettings(medium=self.gas, dimensions=len(_long), grid=_grid, diffusion=_diffusion, damping=HEAT / _diffusion, temperature=self.at_kelvin, pressure=self.atmospheres, **{"inner": _gas.ways - len(_long)} | self.how)
         self.units = Units(self.gas, self.flow.damping, self.flow.diffusion, self.at_kelvin, self.atmospheres)
         self.scene = self._scene()
 
     def _scene(self):
         _s, _u = Built(self, self.ell), self.units
-        _v = lambda _w: tuple(_x / _u.velocity for _x in _w)        # noqa: E731
+        _v = lambda _w: tuple(_x * self.per["velocity"] / _u.velocity for _x in _w)        # noqa: E731
         for _w in self.winds:
             _s.items.append(Item("wind", line=len(_s.items), lead=_v(_w)))
-        _edges = dict(self.edges)
-        for _side, _what in self.edges.items():                     # a box that is open on one side does not go on at the other
+        _edges = {_side: [((0.0, 1.0), _what)] for _side, _what in self.edges.items()}
+        for _side, _parts in self.parts_of.items():                 # the parts of a side, and what is between them
+            _low, _high = self.sizes["y" if EDGES[_side][0] == 0 else "x"]
+            _parts = sorted((((_a - _low) / (_high - _low), (_b - _low) / (_high - _low)), _w) for (_a, _b), _w in _parts)
+            if _parts[0][0][0] < -1e-9 or _parts[-1][0][1] > 1 + 1e-9 or any(_p[0][1] > _q[0][0] + 1e-9 for _p, _q in zip(_parts, _parts[1:])):
+                raise DeckError(say(f"the parts of the side '{_side}' lie within it and not over each other", f"'{_side}' 변의 구간은 변 안에 있고 서로 겹치지 않아야 합니다"))
+            _rest, _at, _all = self.edges.get(_side, ("wall", None, None, None)), 0.0, []
+            for (_a, _b), _w in [*_parts, ((1.0, 1.0), None)]:
+                if _a - _at > 1e-9:
+                    _all.append(((_at, _a), _rest))
+                if _w is not None:
+                    _all.append(((_a, _b), _w))
+                _at = _b
+            _edges[_side] = _all
+        for _side in list(_edges):                                  # a box that is open on one side does not go on at the other
             _other = next(_o for _o, (_a, _l) in EDGES.items() if _a == EDGES[_side][0] and _o != _side)
-            if _what[0] == "open" and self.edges.get(_other, ("around",))[0] == "around":
-                _edges[_other] = _what
-        for _side, (_kind, _kelvin, _pressure, _speed) in _edges.items():
+            if any(_w[0] == "open" for _, _w in _edges[_side]) and all(_w[0] == "around" for _, _w in _edges.get(_other, ())):
+                _edges[_other] = [((0.0, 1.0), ("wall", None, None, None) if _side in self.parts_of else next(_w for _, _w in _edges[_side] if _w[0] == "open"))]
+        for _side, (_from_to, (_kind, _kelvin, _pressure, _speed)) in [(_s_, _p) for _s_, _all in _edges.items() for _p in _all]:
             _a, _low = EDGES[_side]
             if "xyz"[_a] not in self.sizes:
                 if _side in self.asked:
                     raise DeckError(say(f"there is no {_side} without z in size(..)", f"size(..) 에 z 가 없으면 {_side} 도 없습니다"))
                 continue
             _from, _to = self.sizes["xyz"[_a]]
+            _b = 1 - _a if _a < 2 else 0        # along the side
+            _start, _end = self.sizes["xyz"[_b]]
+            _p0, _p1 = (_start + _t * (_end - _start) for _t in _from_to)
             if _kind == "wall":
                 _s.items.append(Item("wall", "edge", len(_s.items), {"at": [math.pi] * 3, **({} if _kelvin is None else {"heat": HEAT * _kelvin / self.at_kelvin})}))
                 _wide = 3 * self.side / self.flow.grid
-                _s.bodies[_s.items[-1].line] = types.SimpleNamespace(depth=lambda *p, _a=_a, _at=_from + _wide if _low else _to - _wide, _w=1 if _low else -1: _w * (_at - p[_a])), [_c + self.side / 2 for _c in _s._corner]
+                _whole = _from_to == (0.0, 1.0)
+
+                def depth(*p, _a=_a, _b=_b, _at=_from + _wide if _low else _to - _wide, _w=1 if _low else -1, _p0=-math.inf if _from_to[0] == 0 else _p0, _p1=math.inf if _from_to[1] == 1 else _p1, _whole=_whole):
+                    _d = _w * (_at - p[_a])
+                    return _d if _whole else np.minimum(_d, np.minimum(p[_b] - _p0, _p1 - p[_b]))
+                _s.bodies[_s.items[-1].line] = types.SimpleNamespace(depth=depth), [_c + self.side / 2 for _c in _s._corner]
             elif _kind == "open":
                 _warm = (_kelvin or self.at_kelvin) / self.at_kelvin
-                _s.items.append(Item("open", line=len(_s.items), lead=_v(_speed) if _speed else _v(self.winds[0]) if self.winds else (0.0,),
-                                     given={"axis": _a, "low": _low, "end": (_to - _from) / self.side, "warm": _warm, "dense": (_pressure or self.atmospheres) / self.atmospheres / _warm}))
+                _s.items.append(Item("open", line=len(_s.items), lead=_v(_speed) if _speed else _v(self.winds[0]) if self.winds and _pressure is None else (0.0,),
+                                     given={"axis": _a, "low": _low, "end": (_to - _from) / self.side, "span": tuple(_t * (_end - _start) / self.side for _t in _from_to), "warm": _warm,
+                                            "dense": (_pressure or self.atmospheres) / self.atmospheres / _warm, "fixed": _pressure is not None}))
         for _a, _b in (("y", "x"), ("x", "y")):                     # beside a narrow box it is solid
             _low, _high = self.sizes[_a]
             if _high - _low < self.side * (1 - 1e-9):
@@ -436,7 +484,7 @@ class FlowDeck(Deck):
             if _r.name in self.moving:
                 _given["moving"] = _v(self.moving[_r.name])
             if _r.name in self.turning:
-                _given["turning"] = self.turning[_r.name] * 2 * math.pi * 1e6 * _u.time
+                _given["turning"] = self.turning[_r.name] * 2 * math.pi * self.per["rotation"] * _u.time
             _s.put("wall", _r, **_given)
         for _r, _t in self.heaters:
             _s.put("heat", _r, (_t / _u.warmth,))
@@ -447,7 +495,7 @@ class FlowDeck(Deck):
             def speed(places):
                 _p = [_x * self.ell + _c for _x, _c in zip(places, _s._corner)]
                 _all = self.start(*_p)
-                _all = [np.broadcast_to(np.asarray(_a, float), _p[0].shape) / _u.velocity for _a in _all]
+                _all = [np.broadcast_to(np.asarray(_a, float), _p[0].shape) * self.per["velocity"] / _u.velocity for _a in _all]
                 return np.stack([*_all, *[np.zeros(_p[0].shape)] * (len(places) - len(_all))])
             _s.speed = speed
         else:
@@ -467,7 +515,7 @@ class Settings:
     tool: str = param("select", choices=tuple(TOOLS), names=[_t.name for _t in TOOLS.values()], tiles=True, glyph=lambda _c: TOOLS[_c].glyph or glyphs.standard(_c), group="bar", label=say("A drag", "끌면"),
                       help="What a drag on the picture puts there, as a line of the script")
     names: bool = param(True, group="result", label=say("Names", "이름"))
-    cells: bool = param(False, group="result", label=say("The cells", "셀 보기"), help="A ring for each Gaussian cell: half as far as its variance goes")
+    cells: bool = param(False, group="result", label=say("The cells", "셀 보기"), help="Round the part of the gas that each cell has: they are of the same amount, whatever their shape")
     graph: str = param("energy", choices=("energy", "information", "grains", "sweep"), names=[say("energy", "에너지"), say("information", "정보량"), say("rods in line", "막대의 정렬"), say("against the sweep of the script", "sweep 에 따른 값")], group="result", label=say("Curve", "아래 곡선"), help="What is drawn against time")
 
 
@@ -478,7 +526,10 @@ class Shown(Story):
 
 
 def rings(fluid, sides=8):
-    """[n][5]: a ring round the middle of each cell, as it lies: half as far as its variance goes; in three dimensions of those near the plane that is shown."""
+    """[n][5]: lines round the parts that the cells have of the plane; in three dimensions a ring round the middle of each of those near the plane that is shown."""
+    if fluid.settings.dimensions == 2:
+        _p = np.frombuffer(fluid._flow.parts()[0]).reshape(-1, 4)
+        return np.concatenate([_p, np.full((len(_p), 1), 0.45)], -1)
     _x, _s = fluid.where()
     if len(_x) == 3:
         _near = np.abs(_x[2] - SIDE / 2) < 0.5 * np.sqrt(_s[2, 2])
@@ -505,7 +556,7 @@ class Probe:
         return float(_v if not _v.ndim else _v[_v.shape[0] // 2])
 
     def speed(self, x, y):
-        return self._at(np.sqrt((self.state.fluid.fields()[0] ** 2).sum(0)), x, y) * self.deck.units.velocity
+        return self._at(np.sqrt((self.state.fluid.fields()[0] ** 2).sum(0)), x, y) * self.deck.units.velocity / self.deck.per["velocity"]
 
     def density(self, x, y):
         return self._at(self.state.fluid.density(), x, y)
@@ -514,18 +565,19 @@ class Probe:
         _t = self.state.fluid.fields()[2]
         if _t is None:
             raise DeckError(say('"newton" has no heat of its own', '"newton" 에는 열이 따로 없습니다'))
-        return self._at(np.einsum("ii...->...", _t) / len(_t), x, y) * self.deck.units.warmth
+        return self._at(np.einsum("ii...->...", _t) / len(_t), x, y) * self.deck.units.warmth - self.deck.per["temperature"][1]
 
 
-class FlowProgram(Simulator):
+class FlowProgram(FlowTree, Simulator):
     MEASURES = {"force": say("drag and lift on what stands there, the mean of the second half of the run", "놓인 것이 받는 항력과 양력, 뒤 절반의 평균"), "fastest": say("the fastest place", "가장 빠른 곳"), "energy": say("motion, and the heat that is more than at first", "운동과 늘어난 열")}
     NAME, TITLE = "flowfield", say("A fluid of motion and heat", "운동과 열의 유체")
     DESCRIPTION = "A fluid written as a deck (size, region, wind): its mean velocity and its heat tensor, which trade with each other."
     X_LABEL, Y_LABEL = Flowfield.X_LABEL, Flowfield.Y_LABEL
-    EXAMPLES, VIEWS, TOOLS, GROUPS, FIRST, SCRIPT, PANEL = EXAMPLES, VIEWS, TOOLS, GROUPS, "ball", ".py", 520
+    EXAMPLES, VIEWS, TOOLS, GROUPS, FIRST, SCRIPT, PANEL = EXAMPLES, VIEWS, TOOLS, GROUPS, "ball", ".py", 0
     Settings, Scene = Settings, FlowDeck
     LOOKS = Simulator.LOOKS | {"graph", "names", "cells"}
     SIZE = 1480, 960
+    scene, TREE = None, True
     ending = 10.0                               # the end where the script gives none, in times of the equation
 
     def __init__(self):
@@ -541,7 +593,7 @@ class FlowProgram(Simulator):
     def play(self, settings, scene, before):
         if not scene.sizes:
             raise DeckError(say("nothing is written yet: size(x=.., y=..), region(..), wind(..)", "아직 적힌 것이 없습니다: size(x=.., y=..), region(..), wind(..)"))
-        _until = scene.until * 1e-9 / scene.units.time if scene.until else self.ending
+        _until = scene.until * scene.per["time"] / scene.units.time if scene.until else self.ending
         if before is None or before.deck.text != scene.text or before.deck.sweeps != scene.sweeps:        # another script is another run
             _fluid = Fluid(scene.flow, scene=scene.scene)
             before = Shown(_fluid, [_fluid.measure()], scene)
@@ -557,7 +609,7 @@ class FlowProgram(Simulator):
     # ── what a sweep draws ──
 
     def settled(self, settings, scene, cancelled):
-        _end = scene.until * 1e-9 / scene.units.time if scene.until else type(self).ending
+        _end = scene.until * scene.per["time"] / scene.units.time if scene.until else type(self).ending
         _fluid = Fluid(scene.flow, scene=scene.scene)
         _state = Shown(_fluid, [_fluid.measure()], scene)
         for _until in (_end / 2, _end):
@@ -591,13 +643,17 @@ class FlowProgram(Simulator):
         return (3,)
 
     def unit(self, state, settings):
-        return "µm", 1.0
+        return "µm" if state is None else state.deck.called["length"], 1.0
 
     def span(self, state, settings):
         return (0.0, 1.0, 0.0, 1.0) if state is None else (*state.deck.sizes["x"], *state.deck.sizes["y"])
 
     def picture(self, state, settings, fine):
         _p = self.old.picture(state, self._of(state, settings), fine)
+        _k = _p.shape[0] // state.fluid.settings.grid
+        for _axis in {int(_o[0]) for _o in state.deck.scene.outside(1.0)} if _k > 1 else ():        # past the last place there lies what is outside, not the other end
+            _q = _p if _axis else _p.T
+            _q[1 - _k:] = _q[-_k]
         _x, _y = (max(2, round(_p.shape[0] * (_b - _a) / state.deck.side)) for _a, _b in (state.deck.sizes[_n] for _n in "xy"))
         return _p[:_y, :_x]
 
@@ -605,12 +661,13 @@ class FlowProgram(Simulator):
         return self.old.view(state, self._of(state, settings))
 
     def axes(self, settings):
-        return say("Time (ns)", "시간 (ns)"), self.old.axes(ProgramSettings(graph=settings.graph))[1]
+        _t = "ns" if self.scene is None else self.scene.called["time"]
+        return say(f"Time ({_t})", f"시간 ({_t})"), self.old.axes(ProgramSettings(graph=settings.graph))[1]
 
     def curves(self, state, settings):
         _units, _all = state.deck.units, model.curves(state.rows, settings.graph)
         _high = _units.pressure / 1000 if settings.graph == "energy" else 1.0
-        return [(_t * _units.time * 1e9, _y * _high, _n) for _t, _y, _n in _all]
+        return [(_t * _units.time / state.deck.per["time"], _y * _high, _n) for _t, _y, _n in _all]
 
     def flow(self, state, settings):
         return self.old.flow(state, settings)
@@ -632,25 +689,26 @@ class FlowProgram(Simulator):
         if state is None or not settings.names:
             return []
         _d, _all = state.deck, []
+        _k = lambda _t: f"{_t - _d.per['temperature'][1]:g} {_d.called['temperature']}"        # noqa: E731
         for _r, _t in ((_r, _d.warm.get(_r.name)) for _r in _d.regions):
             if _r.name not in _d.moving:
                 _angles = [_m.said(state.time) for _m in _d.scene._of(_r)]
-                _all.append((*_d.scene.now(_r, state.time), "  ".join([_r.name, *([f"{_t:g} K"] if _t else []), *_angles])))
+                _all.append((*_d.scene.now(_r, state.time), "  ".join([_r.name, *([_k(_t)] if _t else []), *_angles])))
         for _r, _t in _d.heaters:
             _b = _r.bounds()
-            _all.append(((_b[0] + _b[1]) / 2, (_b[2] + _b[3]) / 2, f"{_r.name}  {_t:g} K"))
+            _all.append(((_b[0] + _b[1]) / 2, (_b[2] + _b[3]) / 2, f"{_r.name}  {_k(_t)}"))
         _w, (_x0, _x1), (_y0, _y1) = _d.winds, _d.sizes["x"], _d.sizes["y"]
         if _w:
-            _all.append((_x0 + 0.13 * (_x1 - _x0), _y0 + 0.12 * (_y1 - _y0), say("wind ", "바람 ") + ", ".join(f"{_v:g}" for _v in _w[0]) + " m/s"))
+            _all.append((_x0 + 0.13 * (_x1 - _x0), _y0 + 0.12 * (_y1 - _y0), say("wind ", "바람 ") + ", ".join(f"{_v:g}" for _v in _w[0]) + " " + _d.called["velocity"]))
         return _all
 
     def report(self, state, settings):
         _d, _u = state.deck, state.deck.units
-        _fast = float(np.sqrt((state.fluid.fields()[0] ** 2).sum(0)).max()) * _u.velocity
-        _wide = f"{_d.side / _d.flow.grid:.3g} µm"
+        _fast = float(np.sqrt((state.fluid.fields()[0] ** 2).sum(0)).max()) * _u.velocity / _d.per["velocity"]
+        _wide = _d.said(_d.side / _d.flow.grid, 'length')
         _of = say(f"{state.fluid.where()[0].shape[1]} Gaussian cells of {_wide}", f"가우시안 셀 {state.fluid.where()[0].shape[1]}개, 폭 {_wide}") if state.fluid.cells else say(f"{_d.flow.grid} places of {_wide} along a side", f"한 변에 {_d.flow.grid}칸, 한 칸 {_wide}")
-        _line = say(f"{said(state.time * _u.time, 's')}. {_u.gas.name} {_d.at_kelvin:g} K, {_of}. Fastest {_fast:.3g} m/s.",
-                    f"{said(state.time * _u.time, 's')}. {_u.gas.name} {_d.at_kelvin:g} K, {_of}. 가장 빠른 곳 {_fast:.3g} m/s.")
+        _line = say(f"{said(state.time * _u.time, 's')}. {_u.gas.name} {_d.at_kelvin:g} K, {_of}. Fastest {_d.said(_fast, 'velocity')}.",
+                    f"{said(state.time * _u.time, 's')}. {_u.gas.name} {_d.at_kelvin:g} K, {_of}. 가장 빠른 곳 {_d.said(_fast, 'velocity')}.")
         _broken = state.rows[-1]["broken"]
         return _line + (say(f" Theta is no variance at {100 * _broken:.2g} % of the places", f" Θ 가 분산이 아닌 자리 {100 * _broken:.2g} %") if _broken else "")
 

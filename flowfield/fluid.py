@@ -99,6 +99,8 @@ class Fluid:
             _key = _item.line if self.scene.goes(_item) else ("still", _item.given.get("heat"))
             _bodies.setdefault(_key, []).append(_item)
         self._bodies, self._laid = list(_bodies.values()), self.time
+        if _d == 2:
+            self._open()                        # first: how far in a place lies depends on where the box ends
         if not _walls:
             return
         _fine = max(1, min(4 if _d == 2 else 2, (1536 if _d == 2 else 160) // _s.grid))
@@ -108,6 +110,9 @@ class Fluid:
             for _item in _items:
                 _solid[_k][self.scene._inside(_item, list(_places), self.time)] = 1
         self._flow.walls(_solid.ravel(), len(self._bodies), _fine)
+
+    def _open(self):
+        self._flow.sides(np.array([] if self.scene is None else self.scene.outside(self.settings.heat), float).ravel())
 
     def where(self):
         """The middles of the cells [d][each], and the variances of their places [i][j][each]."""
@@ -125,7 +130,7 @@ class Fluid:
             _item = _items[0]
             _far = [0.0] * (_d - 2)
             if self.scene.goes(_item):
-                _m = self.scene.middle(_item)
+                _m = np.mod(self.scene.middle(_item), SIDE)     # where it is in the box: what it turns about is there too
                 _was, _is = ([self.scene.placed(_item, _p, _t) for _p in (_m, (_m[0] + 1, _m[1]))] for _t in (self._laid, self.time))
                 _angle = np.arctan2(*(_is[1] - _is[0])[::-1]) - np.arctan2(*(_was[1] - _was[0])[::-1])
                 _goes = lambda _x: self.scene._moved(_item, [np.full((1,) * _d, _v) for _v in (*_x, *_far)], self.time).ravel()      # noqa: B023, E731
@@ -143,7 +148,10 @@ class Fluid:
         """Tells the flow what stands in it now."""
         if self.cells:
             self._go_with()
-            self._flow.ends(sum({1 << _i.given["axis"] for _i in self.scene.items if _i.kind == "open"}) if self.scene is not None else 0)
+            if self.settings.dimensions == 2:
+                self._open()
+            else:
+                self._flow.ends(sum({1 << _i.given["axis"] for _i in self.scene.items if _i.kind == "open"}) if self.scene is not None else 0)
         _all = self.scene and self.scene.holds(self.places, self.settings.heat, self.time)
         if _all is None:
             self.solid = self._pull = None
@@ -154,7 +162,7 @@ class Fluid:
         if self.settings.gas:                   # a wall of a gas lets nothing through; what is outside has its density
             _given = [np.where(np.isnan(_dense), _rate * SHUT, _rate), _velocity, _heat, _dense]
             if self.cells:                      # what is solid has its own; here is what the fluid passes
-                _given = [_a for _i, _a in enumerate(self.scene.holds(self.places, self.settings.heat, self.time, walls=False)) if _i != 3]
+                _given = [_a for _i, _a in enumerate(self.scene.holds(self.places, self.settings.heat, self.time, walls=False, sides=self.settings.dimensions == 3)) if _i != 3]
         self._flow.hold(*(np.ascontiguousarray(_a, np.float64).ravel() for _a in _given))
         self._still = 0.5 * SIDE / self.settings.grid / max(np.abs(_velocity).max(), 1e-9) if self.scene.moves() else np.inf
         self._still = min(self._still, getattr(self.scene, "quick", lambda _t: np.inf)(self.time))      # what only begins to move is slow yet

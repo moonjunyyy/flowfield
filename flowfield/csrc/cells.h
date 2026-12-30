@@ -59,6 +59,9 @@ public:
     void set(const double* density, const double* u, const double* theta);
     void get(double* density, double* u, double* gradient, double* theta);
     void hold(const double* rate, const double* velocity, const double* heat, const double* density);     // of what the fluid passes; density: where it is open
+    // in the plane, what is open of the sides of the box, 10 numbers each: axis, whether it is the high side, where that is, from where to where along it,
+    // v [2], heat and density outside, whether as much comes in as goes out instead of what that density sends
+    void sides(const double* what, int count);
     void ends(int axes);                                    // bit a: what goes out of the box on that axis is gone
     void carry(const Cells& from);
     void kick(const double* momentum);
@@ -69,6 +72,7 @@ public:
     long many() const;
     int standing() const;                                   // how many bodies
     void places(double* middle, double* variance) const;    // [each][d], [each][pairs]
+    void parts(std::vector<double>& edges, std::vector<double>& rooms);     // lines round the parts, x0 y0 x1 y1 each (in the plane); how large they are
     int turns = 0;
     const State state;
     const Law& law;

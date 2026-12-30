@@ -512,6 +512,21 @@ Cells_ends
 }
 
 PyObject*
+Cells_sides
+(CellsObject *self, PyObject *what)
+{
+    return guarded([&]
+    {
+        const Py_ssize_t size = PyObject_Length(what);
+        if (size < 0) throw std::invalid_argument("sides are numbers");
+        const Given a(what, size);
+        alone(self, [&] { self->gas->sides(size ? a.data : nullptr, static_cast<int>(size / 10)); });
+        Py_INCREF(Py_None);
+        return Py_None;
+    });
+}
+
+PyObject*
 Cells_carry
 (CellsObject *self, PyObject *other)
 {
@@ -651,6 +666,20 @@ Cells_places
     });
 }
 
+PyObject*
+Cells_parts
+(CellsObject *self, PyObject *)
+{
+    return guarded([&]
+    {
+        std::vector<double> edges, rooms;
+        alone(self, [&] { self->gas->parts(edges, rooms); });
+        PyObject *const lines = bytes(static_cast<Py_ssize_t>(edges.size())), *const room = bytes(static_cast<Py_ssize_t>(rooms.size()));
+        std::copy(edges.begin(), edges.end(), numbers_in(lines)), std::copy(rooms.begin(), rooms.end(), numbers_in(room));
+        return Py_BuildValue("NN", lines, room);
+    });
+}
+
 PyMethodDef Gas_methods[] =
 {
     {"set",          (PyCFunction)Gas_set,          METH_VARARGS, "(density, u, Theta), flat; None: 1, still, the heat of the law."},
@@ -686,8 +715,10 @@ PyMethodDef Cells_methods[] =
     {"measure",      (PyCFunction)Cells_measure,      METH_NOARGS,  "Means over the box and the farthest values."},
     {"walls",        (PyCFunction)Cells_walls,        METH_VARARGS, "(solid [bodies][lattice so many times finer], bodies, fine): what throws the gas back; None: nothing."},
     {"bodies",       (PyCFunction)Cells_bodies,       METH_O,       "Of each body: the middle about which it turned [d], where that is now [d], the angle, its velocity [d], its turning, how its surface slides [d], its heat."},
+    {"sides",        (PyCFunction)Cells_sides,        METH_O,       "In the plane, what is open of the sides of the box, 10 numbers each: axis, high side, where it is, from, to, the velocity outside [2], heat, density, and whether as much comes in as goes out in place of what that density sends."},
     {"ends",         (PyCFunction)Cells_ends,         METH_O,       "Bit a: what goes out of the box on that axis is gone, instead of coming in at the other side."},
     {"places",       (PyCFunction)Cells_places,       METH_NOARGS,  "(middles [each][d], variances of the places [each][pairs]) as bytearrays."},
+    {"parts",        (PyCFunction)Cells_parts,        METH_NOARGS,  "(lines round the parts that the cells have of the plane [n][x0, y0, x1, y1], how large each part is [each]) as bytearrays."},
     {NULL, NULL, 0, NULL} /* sentinel */
 };
 

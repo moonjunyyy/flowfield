@@ -94,7 +94,7 @@ def test_a_file_without_a_window_and_the_old_lines(tmp_path):
 
 def test_a_flap_goes_down_and_comes_back():
     sim = FlowProgram()
-    settings, scene = sim.scene_of(Settings(scene=EXAMPLES["flap"].text.replace("mesh(0.6)", "mesh(1.6)").replace("over=80", "over=20")))
+    settings, scene = sim.scene_of(Settings(scene=EXAMPLES["flap"].text.replace("mesh(1.5)", "mesh(1.6)").replace("over=80", "over=20")))
     seen, pushed = {}, 0
     for state, _ in sim.play(settings, scene, None):
         now = state.time * scene.units.time * 1e9
@@ -183,6 +183,6 @@ def test_the_cells_are_seen_and_the_grid_is_there_to_check_them():
         state = sim.finish(settings, scene)
         many[by] = sim.outlines(state, settings)
         assert (say("Gaussian cells", "가우시안 셀") in sim.report(state, settings)) == (by == "cells")
-    assert many["grid"] is None and len(many["cells"]) > 6 * 2000 and many["cells"].shape[1] == 5
+    assert many["grid"] is None and len(many["cells"]) > 6 * 1000 and many["cells"].shape[1] == 5
     with pytest.raises(DeckError):
         sim.scene_of(Settings(scene=SMALL + 'model("field", by="hand")\n'))

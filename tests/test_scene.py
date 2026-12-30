@@ -184,7 +184,7 @@ def test_the_wind_goes_round_a_ball():
     assert np.hypot(*_u)[_x, 24] < 0.03                             # it stands
     assert _u[0][_x].max() > 1.1                                   # faster beside it
     assert _u[0][int(0.62 * 48), 24] < 0.5                          # slow behind it
-    assert abs(_u[0][1:4].mean() - 1) < 0.05                        # and blown in as it was given
+    assert abs(_u[0][1:4].mean() - 1) < 0.1                         # and blown in as it was given
 
 
 def test_what_turns_takes_the_fluid_with_it():

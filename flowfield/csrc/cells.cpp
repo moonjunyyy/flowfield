@@ -1,5 +1,6 @@
 #include "cells.h"
 #include "diagonals.h"
+#include "polygon.h"
 
 #include <array>
 #include <numeric>
@@ -319,6 +320,7 @@ struct Cells::Parts
         const double x = here[0], y = here[1];
         here[0] = b.about[0] + c * x + s * y, here[1] = b.about[1] + c * y - s * x;
         if (d == 3) here[2] += b.about[2];
+        else for (int a = 0; a < 2; a++) if (ends[a]) here[a] = std::min(wrapped(here[a]), SIDE - even / fine);
         double sum = 0;
         about(here, n * fine, [&](long q, double w) { sum += w * b.depth[q]; });
         if (up)
@@ -883,6 +885,7 @@ struct Cells::Parts
     }
     void go(double time)
     {
+        if (d == 2) return go_plane(time);
         over.resize(N, 0);
         std::vector<Vector> y0(N), y1(N), away(N);
         Vector took0, took1;
@@ -932,6 +935,8 @@ struct Cells::Parts
         if (!bodies.empty()) each(N, [&](long i) { out(cells[i].x, 0.2); });
         for (int a = 0; a < d; a++) pushed[0][a] += took1[a] - (1 - FIRM) * took0[a];
     }
+#include "plane.inl"
+
     /* change(rho, u, T .. as State has them, cell) of every cell, of what its velocities are about their slope. */
     template <typename F>
     void all(F&& change)
@@ -980,9 +985,31 @@ void Cells::places(double* middle, double* variance) const
     for (long i = 0; i < p.N; i++)
         for (int a = 0; a < p.d; a++)
         {
-            middle[i * p.d + a] = wrapped(p.cells[i].x[a]);
+            middle[i * p.d + a] = p.ends[a] ? p.cells[i].x[a] : wrapped(p.cells[i].x[a]);
             for (int b = a; b < p.d; b++) variance[i * pairs + at(p.d, a, b)] = p.cells[i].S[a * 3 + b];
         }
+}
+
+void Cells::parts(std::vector<double>& edges, std::vector<double>& rooms)
+{
+    Parts& p = *own;
+    edges.clear(), rooms.assign(p.room.begin(), p.room.end());
+    if (p.d != 2) return;
+    if (p.stale) p.divide(true), p.stale = false, rooms.assign(p.room.begin(), p.room.end());
+    for (long k = 0; k < p.N; k++)
+    {
+        const auto round = [&](const Polygon& q)
+        {
+            for (int i = 0; i < q.count; i++)
+            {
+                const int j = i + 1 < q.count ? i + 1 : 0;
+                if (q.of[i] >= 0 && p.beside[k * Parts::MOST_BESIDE + q.of[i]].which < k) continue;      // the other one has it
+                for (const int e : {i, j}) edges.push_back(p.site[k][0] + q.x[e]), edges.push_back(p.site[k][1] + q.y[e]);
+            }
+        };
+        round(p.part[k]);
+        for (const Polygon& q : p.more[k]) round(q);
+    }
 }
 
 void Cells::walls(const double* solid, int bodies, int fine)
@@ -1009,7 +1036,11 @@ void Cells::walls(const double* solid, int bodies, int fine)
                     const long at = q / step % m, first = q - at * step;
                     double least = square[q];
                     for (int e = 1; e <= look && e * e < least; e++)
-                        least = std::min(least, e * e + std::min(square[first + (at + e) % m * step], square[first + (at - e + m) % m * step]));
+                        {
+                        const bool ends_ = d == 2 && p.ends[a];     // where the box ends, what is beyond is no way out
+                        if (!ends_ || at + e < m) least = std::min(least, e * e + square[first + (at + e) % m * step]);
+                        if (!ends_ || at - e >= 0) least = std::min(least, e * e + square[first + (at - e + m) % m * step]);
+                    }
                     next[q] = least;
                 });
                 square.swap(next);
@@ -1017,6 +1048,7 @@ void Cells::walls(const double* solid, int bodies, int fine)
             p.each(size, [&](long q) { if ((in[q] > 0.5) != which) depth[q] = static_cast<float>((which ? -1 : 1) * (std::sqrt(std::min(square[q], most)) - 0.5) / fine); });
         }
     }
+    if (d == 2) p.lay_ground();
 }
 
 void Cells::bodies(const double* poses)
@@ -1127,10 +1159,16 @@ void Cells::set(const double* density, const double* u, const double* theta)
         }
         p.cells[i].x = x;
     });
+    if (d == 2)
+    {
+        p.each(p.N, [&](long i) { if (!p.bodies.empty()) p.out(p.cells[i].x, 0.3); });
+        if (density) p.lay_plane(std::vector<double>(density, density + size));
+        else p.lay_plane(std::vector<double>(size, 1.0));
+    }
     std::vector<Vector> y(p.N), away(p.N);
-    p.each(p.N, [&](long i) { if (!p.bodies.empty()) p.out(p.cells[i].x, 0.45); y[i] = p.cells[i].x; });
-    for (int turn = 0; turn < 12; turn++) p.rooms(y, nullptr);
-    if (!p.bodies.empty())                      // and then as they push each other, each no nearer than its half to a wall
+    p.each(p.N, [&](long i) { if (d == 3 && !p.bodies.empty()) p.out(p.cells[i].x, 0.45); y[i] = p.cells[i].x; });
+    for (int turn = 0; turn < 12 && d == 3; turn++) p.rooms(y, nullptr);
+    if (!p.bodies.empty() && d == 3)                      // and then as they push each other, each no nearer than its half to a wall
         for (int turn = 0; turn < 120; turn++)
         {
             p.rooms(y, &away);
@@ -1162,6 +1200,20 @@ void Cells::set(const double* density, const double* u, const double* theta)
             for (int b = 0; b < d; b++) c.C[a * 3 + b] = c.S[a * 4] * (p.cubic(u + b * size, one) - p.cubic(u + b * size, two)) / p.even;
         }
         c.within = heat;
+        if (d == 2)                             // it lies as its part does
+        {
+            Integrals m;
+            m.add(p.part[i]);
+            for (const Polygon& q : p.more[i]) m.add(q);
+            if (!(m.one > 0)) return;
+            const double mx = m.x / m.one, my = m.y / m.one;
+            m.xx -= mx * m.x, m.xy -= mx * m.y, m.yy -= my * m.y;
+            const Matrix was = c.C;
+            const double size_ = c.S[0];
+            c.S = {m.xx / m.one, m.xy / m.one, 0, m.xy / m.one, m.yy / m.one, 0, 0, 0, 0};
+            for (int a = 0; a < 2; a++) for (int b = 0; b < 2; b++) c.C[a * 3 + b] = (c.S[a * 3] * was[b] + c.S[a * 3 + 1] * was[3 + b]) / size_;
+            return;
+        }
         p.hear(c, p.tell(c), c.x, wide);
     });
 }
@@ -1172,7 +1224,8 @@ void Cells::carry(const Cells& from)
     Parts& p = *own;
     const Parts& o = *from.own;
     p.N = o.N, p.amount = o.amount, p.owed = o.owed, p.cells = o.cells, p.room = o.room, p.share = o.share;
-    p.bodies = o.bodies, p.fine = o.fine;
+    p.site = o.site, p.lift = o.lift, p.turned = o.turned, p.stale = true;
+    p.bodies = o.bodies, p.fine = o.fine, p.ground = o.ground;
     if (inner && !o.inner)
         for (Parts::Cell& c : p.cells) { c.within = 0; for (int a = 0; a < p.d; a++) c.within += c.T[a * 4] / p.d; }
 }
@@ -1210,7 +1263,7 @@ void Cells::held(double time)
         const double left = std::exp(-time * rate);
         for (double& one : p.cells[i].C) one *= left;
     });
-    if (p.open) exchange(time);
+    if (p.open && d == 3) exchange(time);
 }
 
 /* Where the box is open there is a density outside too. An amount comes and goes only as whole cells: what the places of the cells are short of it is
@@ -1283,10 +1336,34 @@ void Cells::exchange(double time)
     p.owed = std::clamp(p.owed, -2.0, 2.0);
     if (come.empty() && std::find(goes.begin(), goes.end(), 1) == goes.end()) return;
     long k = 0;
+    for (long i = 0; i < p.N && d == 2; i++) if (!goes[i]) p.site[k] = p.site[i], p.lift[k] = p.lift[i], k++;
+    k = 0;
     for (long i = 0; i < p.N; i++) if (!goes[i]) p.cells[k] = p.cells[i], p.room[k] = p.room[i], p.share[k] = p.share[i], k++;
     p.cells.resize(k), p.room.resize(k), p.share.resize(k, 0.0);
     p.cells.insert(p.cells.end(), come.begin(), come.end()), p.room.insert(p.room.end(), has.begin(), has.end()), p.share.resize(p.cells.size(), 0.0);
     p.N = static_cast<long>(p.cells.size()), p.over.assign(p.N, 0);
+    if (d == 2)
+    {
+        double mean = 0;
+        for (long i = 0; i < k; i++) mean += p.lift[i] / k;
+        p.site.resize(k), p.lift.resize(k);
+        for (const Parts::Cell& c : come) p.site.push_back(c.x), p.lift.push_back(mean);
+        p.divide(true);
+    }
+}
+
+void Cells::sides(const double* what, int count)
+{
+    Parts& p = *own;
+    p.sides = {};
+    for (int i = 0; i < count; i++, what += 10)
+    {
+        Parts::Side& s = p.sides[what[0] > 0][what[1] > 0];
+        s.open = true, s.at = what[2];
+        s.doors.push_back({what[3], what[4], {what[5], what[6]}, what[7], what[8], what[9] > 0});
+    }
+    for (int a = 0; a < 2; a++) p.ends[a] = p.sides[a][0].open || p.sides[a][1].open;
+    p.stale = true;
 }
 
 void Cells::ends(int axes)
@@ -1303,7 +1380,8 @@ void Cells::cut(double time)
     const long N = p.N;
     std::vector<Vector> at(N);
     p.each(N, [&](long i) { at[i] = p.cells[i].x; });
-    p.rooms(at, nullptr);
+    if (d == 3) p.rooms(at, nullptr);
+    else if (p.stale) p.divide(true), p.stale = false;
     double widest = 0;
     for (const double r : p.room) widest = std::max(widest, WIDTH * std::pow(r, 1.0 / d));
     p.sort(at, 1.2 * REACH * widest);
@@ -1313,6 +1391,20 @@ void Cells::cut(double time)
     {
         double heat = 0;
         for (int a = 0; a < d; a++) heat += p.cells[i].T[a * 4] / d;
+        if (d == 2)                             // over the edge between two parts
+        {
+            for (int s = 0; s < p.besides[i]; s++)
+            {
+                const Parts::Beside& b = p.beside[i * Parts::MOST_BESIDE + s];
+                const Parts::Beside* o = p.beside.data() + static_cast<long>(b.which) * Parts::MOST_BESIDE;
+                double over = 0;
+                for (int e = 0; e < p.besides[b.which]; e++) if (o[e].which == i) over = std::min(b.long_, o[e].long_);
+                if (!(over > 0)) continue;
+                const double other = 0.5 * (p.cells[b.which].T[0] + p.cells[b.which].T[4]);
+                near[i].emplace_back(b.which, 0.5 * (p.amount / p.room[i] * heat + p.amount / p.room[b.which] * other) * over / std::hypot(b.x, b.y));
+            }
+            return;
+        }
         p.round_about(at[i], [&](int j)
         {
             if (j == i) return;
@@ -1421,21 +1513,25 @@ void Cells::drive(double time)
 void Cells::step(double dt, int count)
 {
     Parts& p = *own;
+    const int d = p.d;
     const auto relax = [&](double time) { p.all([&](double* is, long) { state.relax(is, time); }); };
     cut(0.5 * dt);
     for (int i = 0; i < count; i++)
     {
         drive(dt);
-        relax(0.5 * dt), held(0.5 * dt);
+        if (d == 3) relax(0.5 * dt);
+        held(0.5 * dt);
         double left = dt;
         for (int part = 0; left > 1e-12 * dt; part++)
         {
             if (part == 1000) throw std::runtime_error("the fluid is too hot for its cells");
             const double most = 1.3 * longest_step(), now = left <= most ? left : std::min(most, 0.5 * left);
             p.go(now);
+            if (d == 2) p.round_off(now);
             left -= now;
         }
-        held(0.5 * dt), relax(0.5 * dt);
+        held(0.5 * dt);
+        if (d == 3) relax(0.5 * dt);
         cut(i + 1 < count ? dt : 0.5 * dt);
     }
 }
@@ -1460,7 +1556,7 @@ double Cells::longest_step()
     double dt = 1 / most;
     for (const Parts::Body& b : p.bodies)       // nor does a wall go through one
         dt = std::min(dt, 0.25 * p.even / std::max(1e-9, std::sqrt(b.v[0] * b.v[0] + b.v[1] * b.v[1] + b.v[2] * b.v[2]) + std::abs(b.spin) * 0.25 * SIDE));
-    return std::min(dt, law.tau);
+    return std::min(dt, p.d == 2 ? 16 * law.tau : law.tau);
 }
 
 void Cells::kick(const double* momentum)
@@ -1493,6 +1589,7 @@ void Cells::get(double* density, double* u, double* gradient, double* theta)
 {
     Parts& p = *own;
     const int d = p.d, n = p.n;
+    if (d == 2) return p.show_plane(density, u, gradient, theta);
     struct One { Vector x, u; Matrix S1, K, T; double most; };
     std::vector<One> all(p.N);
     double widest = 0;
