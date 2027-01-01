@@ -113,9 +113,12 @@ def test_cuda_takes_the_kernels():
         assert all(f".entry {_name}(" in _p for _p in _ptx)
 
 
-def test_a_small_one_stays_here(monkeypatch):
-    """Where nothing is said, a card is for what is large enough."""
+def test_it_is_here_until_a_card_is_chosen(monkeypatch):
     monkeypatch.setattr(devices, "found", lambda: {"cuda": ("a card", "", True, True), "opencl": ("", "none", False, False)})
-    _where = lambda **_s: fluid.Fluid._where(type("F", (), {"settings": Settings(**_s), "cells": Settings(**_s).by == "cells"}))[1]      # noqa: E731
-    assert _where(grid=64, by="grid").device == "cpu" and _where(grid=384, by="grid") == devices.On("cuda", True, "a card")
-    assert _where(grid=64).device == "cpu" and _where(dimensions=3, grid=16).device == "cuda"
+    _where = lambda **_s: fluid.Fluid._where(type("F", (), {"settings": Settings(**_s), "cells": Settings(**_s).by == "cells"}))      # noqa: E731
+    assert _where(grid=512, by="grid").device == "cpu" and _where(dimensions=3, grid=64).device == "cpu"
+    devices.want("cuda")
+    try:
+        assert _where(grid=32, by="grid") == _where(grid=32) == devices.On("cuda", True, "a card")
+    finally:
+        devices.want()

@@ -2,7 +2,7 @@
 import math
 import re
 
-from m00nny_utils.simulator.model import FROM_TO, XY, Branch, Field
+from m00nny_utils.simulator.model import COMPUTE, FROM_TO, XY, Branch, Field, compute
 from m00nny_utils.util.units import said
 from m00nny_utils.util.words import say
 
@@ -19,9 +19,9 @@ class FlowTree:
     WORD_NAMES = {"units": say("Units", "단위"), "size": say("Box", "상자"), "fluid": say("Gas", "기체"), "region": say("Box", "사각형"), "circle": say("Circle", "원"), "polygon": say("Polygon", "다각형"), "cylinder": say("Post", "기둥"),
                   "drawing": say("From a file", "그림 파일에서"), "edge": say("Side", "변"), "wind": say("Wind", "바람"), "temperature": say("Solid held at a temperature", "물체 온도"), "heater": say("Heater", "데우는 자리"),
                   "action": say("Action at a key", "키로 움직임"), "move": say("Moves on", "계속 이동"), "turn": say("Turns on", "계속 회전"), "tilt": say("Tilt", "기울임"), "grains": say("Grains", "입자"), "begin": say("Beginning", "처음 상태"),
-                  "mesh": say("Cells", "셀"), "model": say("Equation", "방정식"), "run": say("Run", "실행"), "place": say("Another script", "다른 스크립트")}
+                  "mesh": say("Cells", "셀"), "model": say("Equation", "방정식"), "run": say("Run", "실행"), "compute": say("Computing", "계산"), "place": say("Another script", "다른 스크립트")}
     NAMED = frozenset({"region", "circle", "polygon", "cylinder", "drawing", "temperature", "heater", "action", "move", "turn", "tilt"})
-    KEYED, NEEDED = frozenset({"units", "size", "run"}), frozenset({"size"})
+    KEYED, NEEDED = frozenset({"units", "size", "run", "compute"}), frozenset({"size"})
 
     def tree(self, scene):
         _solid = "z" in scene.sizes
@@ -39,7 +39,8 @@ class FlowTree:
             Branch("grains", self.WORD_NAMES["grains"], ("grains",)),
             Branch("begin", self.WORD_NAMES["begin"], ("begin",), True, note=lambda _s: say("a formula", "식") if callable(_s.start) else _s.start or "still"),
             Branch("mesh", self.WORD_NAMES["mesh"], ("mesh",), True, note=lambda _s: _s.said(_s.side / _s.flow.grid, "length"), told=self._cells),
-            Branch("model", self.WORD_NAMES["model"], ("model",), True, note=lambda _s: _s.flow.equation + (f", {_s.how.get('by', 'cells')}" if _s.flow.gas else "")),
+            Branch("model", self.WORD_NAMES["model"], ("model",), True, note=lambda _s: _s.flow.equation + ", " + (say("Gaussian cells", "가우시안 셀") if _s.by_cells else say("grid", "격자"))),
+            COMPUTE,
             Branch("run", self.WORD_NAMES["run"], ("run",), True, note=lambda _s: _s.said(_s.until, "time") if _s.until else say("goes on", "계속")),
             Branch("result", say("Results", "결과"), params=("show", "colors", "most", "graph", "names", "cells"), told=self._numbers),
             Branch("help", say("Words of the script", "스크립트에 쓰는 말"), text=self.GROUPS["words"][1])]
@@ -81,11 +82,12 @@ class FlowTree:
             "begin": lambda: [Field("how", say("Velocity at first", "처음 속도"), "choice", usual="still", choices=["still", "layers", "random", "taylor-green"], quoted=True)],
             "mesh": lambda: [Field("step", say("Width of a cell", "셀 폭"), unit="length", usual=lambda _s: f"{_s.side / _s.flow.grid:.3g}")],
             "model": lambda: [Field("equation", say("Equation", "방정식"), "choice", usual="field", choices=["field", "newton"], names=(say("motion and heat (field)", "운동과 열의 장방정식"), say("Navier-Stokes", "나비에-스토크스")), quoted=True),
-                              Field("compressible", say("Compressible", "압축성"), "switch", usual=True), Field("order", say("Order", "절단 차수"), "choice", usual="2", choices=["2", "3", "4"]),
+                              Field("compressible", say("Compressible", "압축성"), "switch", usual=True), Field("order", say("Order", "절단 차수"), "choice", usual="2", choices=["2", "3", "4"], help=say("3 and 4 are solved on the grid: a Gaussian has no more than 2", "3과 4는 격자에서 풉니다. 가우시안은 2차까지만 가집니다")),
                               Field("by", say("Solved on", "푸는 방법"), "choice", usual="cells", choices=["cells", "grid"], names=(say("Gaussian cells", "가우시안 셀"), say("grid (to check by)", "격자 (검산용)")), quoted=True),
                               Field("lean", say("Cells by velocity too", "셀 배정에 속도도"), "switch", usual=True),
                               Field("inner", say("Inner ways of heat", "분자 안 열 방향 수"), usual=lambda _s: _s.flow.inner), Field("bath", say("Heat held from outside", "열을 밖에서 붙듦"), "switch", usual=False),
                               Field("power", say("Stirring", "휘젓는 세기"), usual=0), Field("seed", say("Seed", "난수 씨"), usual=1)],
+            "compute": compute,
             "run": lambda: [Field("until", say("Until", "끝 시각"), unit="time")]}
         return _of[word]() if word in _of else []
 

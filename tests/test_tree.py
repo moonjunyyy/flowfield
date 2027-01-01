@@ -5,7 +5,8 @@ import subprocess
 import sys
 
 import pytest
-from m00nny_utils.simulator.trial import NoDisplay, display, on, use
+from m00nny_utils.simulator.trial import NoDisplay, display, emptied, on, use
+from m00nny_utils.util import devices
 
 
 def test_the_forms_write_the_script(tmp_path):
@@ -52,6 +53,16 @@ def user(w, until):
     w.arrange(kept)
     order = lambda text: re.sub(r"[.0-9]+", "", text.split(";#subs")[0])         # noqa: E731
     until(lambda: order(w.layout()) == order(kept), "the panes as they were")
+    wanted = devices._wanted
+    w.event("sheet field", "precision\nsingle", 0)
+    assert w.desk.set["precision"] == wanted["precision"] == "single"
+    assert 'compute(precision="double")' in field("compute", "precision\ndouble") and wanted == {"device": "cpu", "precision": "double"}     # the script comes first
+    assert "precision" not in field("compute", "precision\n") and wanted["precision"] == "single"
+    w.event("sheet field", "labels\n1", 0), w.event("sheet field", "letters\nx", 0)
+    assert w.desk.set["labels"] is True and w.desk.set["letters"] == 10.5
+    for page in ("look", "editor", "panes", "compute"):
+        w.event("sheet node", page, 0)
+    emptied(w)
 
 
 if __name__ == "__main__":

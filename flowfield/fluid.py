@@ -85,9 +85,9 @@ class Fluid:
         """lay: about what is solid; else it carries on with the cells of the one before."""
         _s = self.settings
         _law = (_s.dimensions, _s.grid, _s.order, _s.tau, _s.heat, _s.power, 2.5, _s.close, _s.bath, _s.cut, _s.equation == "newton")
-        _solver, self.on = self._where()
+        self.on = self._where()
         if _s.gas:
-            self._flow = devices.run(_solver, self.on, lambda _on: (native.Cells if self.cells else native.Gas)(*_law, _s.inner, self._threads, _on.device, _on.single))
+            self._flow = (native.Cells if self.cells else native.Gas)(*_law, _s.inner, self._threads, self.on.device, self.on.single)
         else:
             self._flow = native.Flow(*_law, self._threads)
         if self.cells and lay:
@@ -96,18 +96,15 @@ class Fluid:
             self._hold()
 
     def _where(self):
-        """The solver, and where it works: on a card in 32-bit numbers, which each is known to be right with (tests/test_card.py)."""
+        """Where the solver works; on a card in 32-bit numbers, which these are known to be right with (tests/test_card.py)."""
         _s = self.settings
-        _size = _s.grid**_s.dimensions
-        if self.cells:                          # one in space is as much work as some 25 in the plane
-            _of = say("Gaussian cells", "가우시안 셀"), _size * (25 if _s.dimensions == 3 else 1), 60_000
-        else:
-            _of = (say("the gas on the grid", "격자 위의 기체"), _size, 60_000) if _s.gas else (say("the fluid that keeps its density", "밀도가 그대로인 유체"), _size, 0)
-        return _of[0], devices.choose(*_of, able=("single", "double") if _s.gas else (), usual="single" if _s.gas else "double", cpu=("double",))
+        if not _s.gas:
+            return devices.choose(say("the fluid that keeps its density", "밀도가 그대로인 유체"), able=())
+        return devices.choose(say("Gaussian cells", "가우시안 셀") if self.cells else say("the gas on the grid", "격자 위의 기체"), usual="single")
 
     def settle(self):
         """Goes on elsewhere, if another device or other numbers have been chosen since (devices.want)."""
-        if self._where()[1] != self.on:
+        if self._where() != self.on:
             self.follow(self.settings, self.scene)
 
     def _lay(self):

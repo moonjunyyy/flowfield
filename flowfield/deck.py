@@ -234,6 +234,7 @@ class FlowDeck(Deck):
     NAMES = {**{_g: _g for _g in GASES}, **{_m: _m for _m in DENSITY}}
     PLAIN = "solid"
     LOW, SIDE = 0.0, SIDE
+    FIRST = "size(x=60, y=60)"
     ALSO = {"wind": "flow speed velocity stream 바람 유속 속도 흐름", "edge": "boundary wall open mirror inlet outlet pressure 경계 경계조건 벽 압력 입구 출구 유입 유출", "fluid": "gas air water density pressure 기체 공기 유체 밀도 압력",
             "units": "length time um nm 단위 길이", "temperature": "heat hot cold 온도 열 뜨거운 차가운", "heater": "heat source hot 열원 히터 뜨거운", "move": "motion speed oscillate 움직이기 이동 진동", "turn": "rotate spin propeller turbine 회전 터빈 날개",
             "grains": "particle rods cnt powder 입자 막대 알갱이", "begin": "initial start 초기 처음 조건", "mesh": "grid cells resolution order fine 격자 셀 해상도 차수", "run": "time until duration end 시간 끝", "model": "newton viscosity mach 모델 점성",
@@ -403,6 +404,11 @@ class FlowDeck(Deck):
 
     # ── what it means ──
 
+    @property
+    def by_cells(self):
+        """Whether it is solved by Gaussian cells: those have a mean and a variance, and nothing after them."""
+        return self.how.get("by", "cells") == "cells" and self.how.get("equation", "field") == "field" and self.how.get("order", 2) == 2 and self.how.get("gas", True)
+
     def done(self):
         if not self.text.strip():
             return
@@ -418,7 +424,7 @@ class FlowDeck(Deck):
         _gas = GASES[self.gas]
         _speed = math.sqrt(_gas.constant * self.at_kelvin / HEAT)
         _diffusion = _gas.viscous(self.at_kelvin, self.atmospheres) / (self.ell * self.per["length"] * _speed)
-        _usual, _most = (64 if self.how.get("by", "cells") == "cells" and self.how.get("equation", "field") == "field" and self.how.get("order", 2) == 2 and self.how.get("gas", True) else 128, 512) if "z" not in _long else (16 if self.how.get("by", "cells") == "cells" else 64, 128)
+        _usual, _most = (64 if self.by_cells else 128, 512) if "z" not in _long else (16 if self.how.get("by", "cells") == "cells" else 64, 128)
         _wanted = _side / self.step if self.step else _usual
         _grid = next((_g for _g in GRIDS if _g >= _wanted - 1e-6), None)
         if _grid is None or _grid > _most:
