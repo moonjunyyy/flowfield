@@ -38,7 +38,7 @@ struct CellsMeasure : Measure
 class Cells
 {
 public:
-    Cells(const Law& law, int inner, int threads);
+    Cells(const Law& law, int inner, int threads, const std::string& device = "cpu", bool single = false);      // device: "opencl", "cuda": the gas is dealt out on a card (cells_card.h)
     ~Cells();
     // solid: [bodies][grid * fine]..: 1 where each is, or null; the places of a body are those at its pose at the beginning
     void walls(const double* solid, int bodies, int fine);

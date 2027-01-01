@@ -3,6 +3,8 @@
 
 #include "state.h"
 
+#include <string>
+
 namespace flowfield {
 
 /*
@@ -36,10 +38,12 @@ struct GasMeasure : Measure
     double least_density = 1e300, most_density = 0, mach = 0, held_back = 0;       // held_back: a share of the places; mach: the farthest speed against that of sound there
 };
 
+class GasCard;
+
 class Gas
 {
 public:
-    Gas(const Law& law, int inner, int threads);
+    Gas(const Law& law, int inner, int threads, const std::string& device = "cpu", bool single = false);     // device: "opencl", "cuda": the steps are done on a card (gas_card.h)
     ~Gas();
     void set(const double* density, const double* u, const double* theta);     // density null: 1; theta null: the law's heat
     void get(double* density, double* u, double* gradient, double* theta);
@@ -67,6 +71,8 @@ private:
     double farthest() const;
     double carried_step();
     void cut(double time);
+    void home(bool changes);
+    GasCard* card();                                        // with what is kept on it; null: the steps are done here
     std::unique_ptr<Parts> own;
 };
 

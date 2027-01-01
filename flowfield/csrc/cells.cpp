@@ -1,4 +1,5 @@
 #include "cells.h"
+#include "cells_card.h"
 #include "diagonals.h"
 #include "polygon.h"
 #include "solid.h"
@@ -98,6 +99,7 @@ struct Cells::Parts
     double uneven = 0;
     std::vector<std::vector<double>> directions;
     std::vector<std::vector<double>> sums;
+    std::unique_ptr<CellsCard> card;            // where the gas is dealt out, if not here
 
     Parts(const State& state, int threads)
         : state(state), n(state.law.grid), d(state.d), inner(state.law.newton ? 0 : state.inner), even(SIDE / n), crew(threads), pushed(crew.size, {0, 0, 0}), sums(crew.size)
@@ -316,7 +318,7 @@ struct Cells::Parts
     }
 };
 
-Cells::Cells(const Law& law, int inner, int threads)
+Cells::Cells(const Law& law, int inner, int threads, const std::string& device, bool single)
     : state(law, inner), law(state.law), inner(inner), pairs(state.pairs)
 {
     if (law.dimensions != 2 && law.dimensions != 3) throw std::invalid_argument("a gas has 2 or 3 dimensions");
@@ -324,6 +326,7 @@ Cells::Cells(const Law& law, int inner, int threads)
     if (law.grid < 8) throw std::invalid_argument("there are too few cells");
     if (!(law.tau > 0) || !(law.heat > 0) || inner < 0 || !(law.power >= 0)) throw std::invalid_argument("tau and heat are above 0, and power not below");
     own = std::make_unique<Parts>(state, threads);
+    if (device != "cpu") own->card = std::make_unique<CellsCard>(device, single, law.dimensions, law.dimensions == 2 ? 16 : 29, SIDE);
     set(nullptr, nullptr, nullptr);
 }
 

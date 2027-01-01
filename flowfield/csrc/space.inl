@@ -368,6 +368,33 @@ void deal(const std::vector<Flown>& gas, std::vector<double>& got, std::vector<d
     gather(got, edge, GOT_);
 }
 
+void pieces_of(const std::vector<Flown>& gas, std::vector<CellsCard::Piece>& all, std::vector<double>& corners, std::vector<short>& round)
+{
+    std::vector<std::size_t> x_of(1, 0), round_of(1, 0);
+    for (const Pool& one : pools) x_of.push_back(x_of.back() + one.x.size()), round_of.push_back(round_of.back() + one.round.size());
+    corners.resize(x_of.back()), round.resize(round_of.back());
+    each(static_cast<long>(pools.size()), [&](long i) { std::copy(pools[i].x.begin(), pools[i].x.end(), corners.begin() + x_of[i]), std::copy(pools[i].round.begin(), pools[i].round.end(), round.begin() + round_of[i]); });
+    each(static_cast<long>(gas.size()), [&](long q)
+    {
+        const Flown& m = gas[q];
+        CellsCard::Piece& o = all[q];
+        if (!m.at.corners || !(m.amount > 0)) return;
+        Solid s;
+        double mid[3];
+        unfold(m, s), s.middle(mid);
+        o.there = true, o.middle = {m.from[0] + mid[0], m.from[1] + mid[1], m.from[2] + mid[2]};
+        o.from = static_cast<int>((x_of[m.at.pool] + m.at.x) / 3), o.count = m.at.corners, o.round = static_cast<int>(round_of[m.at.pool] + m.at.round), o.faces = m.at.faces;
+        for (int i = 0; i < s.corners; i++) o.far = std::max(o.far, std::hypot(s.x[i][0] - mid[0], s.x[i][1] - mid[1], s.x[i][2] - mid[2]));
+        double* const t = o.tells;
+        t[0] = m.amount, t[1] = m.g0, t[17] = m.within, t[21] = o.far;      // the card itself finds what its density makes of it
+        for (int a = 0; a < 3; a++)
+        {
+            t[1] += m.g[a] * mid[a], t[2 + a] = m.g[a], t[17] += m.slope[a] * mid[a], t[18 + a] = m.slope[a], t[5 + a] = m.v[a], t[22 + a] = (m.plain ? 0 : m.shift[a]) - mid[a];
+            for (int b = 0; b < 3; b++) t[5 + a] += mid[b] * m.B[b * 3 + a], t[8 + a * 3 + b] = m.B[a * 3 + b], t[25 + a * 3 + b] = m.plain ? a == b : m.F[a * 3 + b];
+        }
+    });
+}
+
 /* A wall is closed: as in the plane. */
 void throw_back(const Flown& m, const Flown& was, const double* way, const Matrix& G, const Vector& stream, const Matrix& K, double time, int pool, std::vector<Flown>& all, Vector& took)
 {

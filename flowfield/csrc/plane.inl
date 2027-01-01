@@ -328,6 +328,32 @@ void deal(const std::vector<Moved>& gas, std::vector<double>& got, std::vector<d
     });
     gather(got, edge, GOT);
 }
+/* What of the gas a card is given: about the middle of each. */
+void pieces_of(const std::vector<Moved>& gas, std::vector<CellsCard::Piece>& all, std::vector<double>& corners, std::vector<short>&)
+{
+    std::vector<int> from(gas.size() + 1, 0);
+    for (std::size_t q = 0; q < gas.size(); q++) from[q + 1] = from[q] + gas[q].at.count;
+    corners.resize(2 * static_cast<std::size_t>(from.back()));
+    each(static_cast<long>(gas.size()), [&](long q)
+    {
+        const Moved& m = gas[q];
+        CellsCard::Piece& o = all[q];
+        if (!m.at.count || !(m.amount > 0)) return;
+        double x, y, whole[GOT];
+        m.at.middle(x, y), take(m, m.at, 0, 0, whole);
+        if (!(whole[0] > 0)) return;            // it is a line, of nothing
+        o.there = true, o.middle = {m.from[0] + x, m.from[1] + y, 0}, o.from = from[q], o.count = m.at.count;
+        for (int i = 0; i < m.at.count; i++)
+        {
+            const double a = m.at.x[i] - x, b = m.at.y[i] - y;
+            corners[2 * static_cast<std::size_t>(from[q] + i)] = a, corners[2 * static_cast<std::size_t>(from[q] + i) + 1] = b, o.far = std::max(o.far, std::hypot(a, b));
+        }
+        const double tells[CellsCard::FLAT] = {m.amount / whole[0], m.g0 + m.g[0] * x + m.g[1] * y, m.g[0], m.g[1], m.v[0] + x * m.B[0] + y * m.B[2], m.v[1] + x * m.B[1] + y * m.B[3],
+                                               m.B[0], m.B[1], m.B[2], m.B[3], m.extra, m.within + x * m.slope[0] + y * m.slope[1], m.slope[0], m.slope[1], o.far};
+        std::copy(tells, tells + CellsCard::FLAT, o.tells);
+    });
+}
+
 static double least_part(const Polygon& p, const double* g, double most)       // so much of a slope keeps what it changes below `most`
 {
     double far = 0;

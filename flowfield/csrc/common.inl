@@ -54,13 +54,76 @@ void gather(std::vector<double>& got, std::vector<double>& edge, int each_)
         }
     });
 }
-double product(const std::vector<double>& a, const std::vector<double>& b)
+/* What act(k) gives, of every cell, together: one way through all of them does the work and the sum. */
+template <typename F>
+double summed(F&& act)
 {
-    std::vector<double> all(crew.size);
-    runs(N, [&](long from, long to, int thread) { double s = 0; for (long i = from; i < to; i++) s += a[i] * b[i]; all[thread] = s; });
-    return std::accumulate(all.begin(), all.end(), 0.0);
+    std::array<double, 256> all{};
+    runs(N, [&](long from, long to, int thread) { double s = 0; for (long k = from; k < to; k++) s += act(k); all[thread] = s; });
+    return std::accumulate(all.begin(), all.begin() + std::min(crew.size, 256), 0.0);
+}
+double product(const std::vector<double>& a, const std::vector<double>& b) { return summed([&](long k) { return a[k] * b[k]; }); }
+
+
+/* Who is beside whom, close together: what is asked for over and over does not go through all that is known of them. */
+struct Net { std::vector<int> from, who; std::vector<double> w; } net;
+template <typename F>
+void knit(F&& weight_)                          // weight_(s), s of `beside`
+{
+    net.from.resize(N + 1), net.from[0] = 0;
+    for (long k = 0; k < N; k++) net.from[k + 1] = net.from[k] + besides[k];
+    net.who.resize(net.from[N]), net.w.resize(net.from[N]);
+    each(N, [&](long k) { for (int s = 0; s < besides[k]; s++) net.who[net.from[k] + s] = beside[k * MOST_BESIDE + s].which, net.w[net.from[k] + s] = weight_(k * MOST_BESIDE + s); });
 }
 
+/* The gas for the card (cells_card.h), and the sites, which stay where they are while it is dealt out. */
+template <typename G>
+void lay_on_card(const std::vector<G>& gas)
+{
+    sort(site, 1.25 * even);
+    card->sites(site, order, bins, along, ends);
+    std::vector<CellsCard::Piece> all(gas.size());
+    std::vector<double> corners;
+    std::vector<short> round;
+    pieces_of(gas, all, corners, round);
+    card->gas(all, corners, round);
+}
+/* Who is beside whom, as divide(false) tells it. */
+void divide_on_card()
+{
+    reach = std::max(reach, 1.2 * even);
+    besides.resize(N), beside.resize(N * MOST_BESIDE);
+    double low[3] = {0, 0, 0}, high[3] = {SIDE, SIDE, SIDE}, box_ = 1;
+    for (int a = 0; a < d; a++)
+    {
+        if (ends[a]) low[a] = sides[a][0].open ? sides[a][0].at : 0.0, high[a] = sides[a][1].open ? sides[a][1].at : SIDE;
+        box_ *= high[a] - low[a];
+    }
+    card->divide(lift, leans, metric, reach, std::min((d == 2 ? 7 : 5) * even, 0.499 * SIDE), low, high);
+    double farthest = 0;
+    for (const double one : card->fars) farthest = std::max(farthest, one);
+    each(N, [&](long k)
+    {
+        besides[k] = card->few[k];
+        for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) { const double* const w = card->plane.data() + s * 4; beside[s] = {card->who[s], w[0], w[1], w[2], 0, w[3]}; }
+    });
+    extent = std::min(farthest, (d == 2 ? 7 : 5) * even);
+    fits = std::accumulate(card->areas.begin(), card->areas.end(), 0.0) / box_ - 1 < card->tolerance;
+}
+
+/* An edge is as long from the one side as from the other: to the last digit, since what goes over it goes out of one and into the other. */
+void same_from_both(std::vector<double>& edge) const
+{
+    const std::vector<double> was = edge;
+    for (long k = 0; k < N; k++)
+        for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++)
+        {
+            const long j = beside[s].which;
+            double other = -was[s];             // one that only the one sees is a corner
+            for (long t = j * MOST_BESIDE; t < j * MOST_BESIDE + besides[j]; t++) if (beside[t].which == k) { other = was[t]; break; }
+            edge[s] = 0.5 * (was[s] + other);
+        }
+}
 
 /* The same, with the `lift` that gives every part its amount: by Newton, since how much an edge hands over when it moves is known. */
 template <typename G>
@@ -72,12 +135,21 @@ void share_out(const std::vector<G>& gas, std::vector<double>& got)
     double step = 1, before = 1e300, least_before = 1;
     bool again = false;
     int eased = 0, wider = 0;
+    bool laid_ = false;
     reach *= 0.9, trust = std::min(1.0, trust + 0.01);
     for (rounds = 0;; rounds++)
     {
-        if (d == 2) divide(false);
-        else divide_space(false);
-        deal(gas, got, edge);
+        if (card)
+        {
+            if (!laid_) lay_on_card(gas), laid_ = true;
+            divide_on_card(), card->deal(got, edge), same_from_both(edge);
+        }
+        else
+        {
+            if (d == 2) divide(false);
+            else divide_space(false);
+            deal(gas, got, edge);
+        }
         double least = 1e300, square = 0;
         uneven = 0;
         for (long k = 0; k < N; k++) { const double e = 1 - got[k * GOT]; least = std::min(least, 1 - e), square += e * e, uneven = std::max(uneven, std::abs(e)); }
@@ -119,21 +191,26 @@ void share_out(const std::vector<G>& gas, std::vector<double>& got)
             one[k] = one[k] > 0 ? 1 / one[k] : 0;
             to[k] = z[k] = one[k] * off[k];
         });
+        knit([&](long s) { return edge[s]; });
+        if (card)                               // a sum of 32-bit numbers is not quite what there is, and what is left over could go nowhere
+        {
+            const double over = summed([&](long k) { return off[k]; }) / N;
+            each(N, [&](long k) { off[k] -= over, to[k] = z[k] = one[k] * off[k]; });
+        }
         double rz = product(off, z);
         const double enough = 1e-6 * rz;
         for (int turn = 0; turn < 400 && rz > enough; turn++)
         {
-            each(N, [&](long k)
+            const double curve = summed([&](long k)
             {
                 double sum = hold[k] * to[k];
-                for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) sum += edge[s] * (to[k] - to[beside[s].which]);
+                for (int s = net.from[k]; s < net.from[k + 1]; s++) sum += net.w[s] * (to[k] - to[net.who[s]]);
                 Hto[k] = sum;
+                return sum * to[k];
             });
-            const double curve = product(to, Hto);
             if (!(curve > 0)) break;
             const double a = rz / curve;
-            each(N, [&](long k) { way[k] += a * to[k], off[k] -= a * Hto[k], z[k] = one[k] * off[k]; });
-            const double next = product(off, z), b = next / rz;
+            const double next = summed([&](long k) { way[k] += a * to[k], off[k] -= a * Hto[k], z[k] = one[k] * off[k]; return off[k] * z[k]; }), b = next / rz;
             rz = next;
             each(N, [&](long k) { to[k] = z[k] + b * to[k]; });
         }
@@ -373,32 +450,26 @@ void even_out(std::vector<Vector>& x, std::vector<Vector>& want)
     const Lightly alone(*this);
     std::vector<Vector> at_(N), to(N), Hto(N);
     std::vector<double> diagonal(N, 1e-6);
-    each(N, [&](long k) { for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) diagonal[k] += weight(s); });
+    knit([&](long s) { return weight(s); });
+    each(N, [&](long k) { for (int s = net.from[k]; s < net.from[k + 1]; s++) diagonal[k] += net.w[s]; });
     const auto over = [&](const std::vector<Vector>& in, std::vector<Vector>& out)
     {
-        each(N, [&](long k)
+        return summed([&](long k)
         {
             Vector sum = {0, 0, 0};
-            for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) { const double w = weight(s); for (int a = 0; a < 3; a++) sum[a] += w * (in[k][a] - in[beside[s].which][a]); }
+            for (int s = net.from[k]; s < net.from[k + 1]; s++) for (int a = 0; a < 3; a++) sum[a] += net.w[s] * (in[k][a] - in[net.who[s]][a]);
             for (int a = 0; a < 3; a++) out[k][a] = sum[a] + 1e-6 * in[k][a];
+            return in[k][0] * out[k][0] + in[k][1] * out[k][1] + in[k][2] * out[k][2];
         });
     };
-    const auto dot = [&](const std::vector<Vector>& a, const std::vector<Vector>& b)
-    {
-        std::vector<double> all(crew.size);
-        runs(N, [&](long from, long to_, int thread) { double s = 0; for (long i = from; i < to_; i++) s += a[i][0] * b[i][0] + a[i][1] * b[i][1] + a[i][2] * b[i][2]; all[thread] = s; });
-        return std::accumulate(all.begin(), all.end(), 0.0);
-    };
     over(x, Hto);
-    each(N, [&](long k) { for (int a = 0; a < 3; a++) want[k][a] -= Hto[k][a], at_[k][a] = to[k][a] = want[k][a] / diagonal[k]; });
-    double rz = dot(want, at_);
+    double rz = summed([&](long k) { double s = 0; for (int a = 0; a < 3; a++) want[k][a] -= Hto[k][a], at_[k][a] = to[k][a] = want[k][a] / diagonal[k], s += want[k][a] * at_[k][a]; return s; });
     const double enough = std::max(1e-3 * rz, 1e-7 * std::pow(even, 4) * N);        // it is where to begin, and the next step goes on from it
     for (int turn_ = 0; turn_ < 60 && rz > enough; turn_++)
     {
-        over(to, Hto);
-        const double a_ = rz / dot(to, Hto);
-        each(N, [&](long k) { for (int a = 0; a < 3; a++) x[k][a] += a_ * to[k][a], want[k][a] -= a_ * Hto[k][a], at_[k][a] = want[k][a] / diagonal[k]; });
-        const double next = dot(want, at_), b_ = next / rz;
+        const double a_ = rz / over(to, Hto);
+        const double next = summed([&](long k) { double s = 0; for (int a = 0; a < 3; a++) x[k][a] += a_ * to[k][a], want[k][a] -= a_ * Hto[k][a], at_[k][a] = want[k][a] / diagonal[k], s += want[k][a] * at_[k][a]; return s; });
+        const double b_ = next / rz;
         rz = next;
         each(N, [&](long k) { for (int a = 0; a < 3; a++) to[k][a] = at_[k][a] + b_ * to[k][a]; });
     }

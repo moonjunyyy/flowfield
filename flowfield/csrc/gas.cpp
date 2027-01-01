@@ -1,5 +1,6 @@
 #include "gas.h"
 #include "diagonals.h"
+#include "gas_card.h"
 #include "state.h"
 
 #include <algorithm>
@@ -32,6 +33,9 @@ struct Gas::Parts
     bool holds = false;
     std::vector<std::array<double, 3>> pushed;  // for each thread
     std::vector<Aligned<double>> directions;    // Lanczos'
+    std::unique_ptr<GasCard> card;              // where the steps are done, if not here
+    bool away = false;                          // what is on the card is newer than y
+    bool stale = true;                          // and the other way round
     Aligned<double> root, press, stream;        // sqrt(rho) in the places; rho Theta and what it lets through at their corners
 
     Parts(const Law& law, int values, int threads)
@@ -156,22 +160,41 @@ struct Gas::Parts
     }
 };
 
-Gas::Gas(const Law& law, int inner, int threads)
+Gas::Gas(const Law& law, int inner, int threads, const std::string& device, bool single)
     : state(law, inner), law(state.law), ladder(state.ladder), moments(state.moments), inner(inner), pairs(state.pairs), values(state.values)
 {
     if (law.dimensions != 2 && law.dimensions != 3) throw std::invalid_argument("a gas has 2 or 3 dimensions");
     if (law.grid < 8) throw std::invalid_argument("the grid is too small");
     if (!(law.tau > 0) || !(law.heat > 0) || inner < 0 || !(law.power >= 0)) throw std::invalid_argument("tau and heat are above 0, and power not below");
     own = std::make_unique<Parts>(law, values, threads);
+    if (device != "cpu") own->card = std::make_unique<GasCard>(state, device, single);
     set(nullptr, nullptr, nullptr);
 }
 
 Gas::~Gas() = default;
 
+/* y as it is now, here; `changes`: and it is about to be changed here. */
+void Gas::home(bool changes)
+{
+    Parts& p = *own;
+    if (!p.card) return;
+    if (p.away) p.card->take(p.y.get());
+    p.away = false;
+    p.stale = p.stale || changes;
+}
+
+GasCard* Gas::card()
+{
+    Parts& p = *own;
+    if (p.card && p.stale) p.card->put(p.y.get()), p.stale = false;
+    return p.card.get();
+}
+
 void Gas::set(const double* density, const double* u, const double* theta)
 {
     Parts& p = *own;
     const int d = p.d;
+    p.away = false, p.stale = true;
     if (density)
         for (long q = 0; q < p.size; q++)
             if (!(density[q] > 0)) throw std::invalid_argument("a density is above 0 everywhere");
@@ -198,6 +221,8 @@ void Gas::set(const double* density, const double* u, const double* theta)
 void Gas::carry(const Gas& from)
 {
     if (from.law.grid != law.grid || from.law.dimensions != law.dimensions) throw std::invalid_argument("the grids are not the same");
+    const_cast<Gas&>(from).home(false);
+    home(true);
     const Parts& o = *from.own;
     if (from.values == values && from.ladder.order == ladder.order && from.inner == inner && from.law.newton == law.newton)
     {
@@ -213,6 +238,7 @@ void Gas::hold(const double* rate, const double* velocity, const double* heat, c
 {
     Parts& p = *own;
     p.holds = rate != nullptr;
+    if (p.card) { p.card->hold(rate, velocity, heat, density); return; }
     if (!rate) return;
     if (!p.pull.size) p.pull = Aligned<double>(p.size), p.velocity = Aligned<double>(p.size * p.d), p.given = Aligned<double>(p.size), p.density = Aligned<double>(p.size);
     std::copy(rate, rate + p.size, p.pull.get());
@@ -224,6 +250,7 @@ void Gas::hold(const double* rate, const double* velocity, const double* heat, c
 void Gas::kick(const double* momentum)
 {
     Parts& p = *own;
+    home(true);
     p.read(*this, p.y.get());
     p.lines([&](long r)
     {
@@ -241,6 +268,7 @@ void Gas::get(double* density, double* u, double* gradient, double* theta)
 {
     Parts& p = *own;
     const int d = p.d, n = p.n;
+    home(false);
     p.read(*this, p.y.get());
     p.lines([&](long r)
     {
@@ -373,6 +401,7 @@ void Gas::held(double time)
 
 void Gas::push(double* out)
 {
+    if (own->card) { own->card->push(out); return; }
     for (int i = 0; i < law.dimensions; i++)
     {
         out[i] = 0;
@@ -532,13 +561,9 @@ void Gas::drive(double time)
 {
     Parts& p = *own;
     if (!(law.power > 0)) return;
-    const int d = p.d, n = p.n, most = static_cast<int>(law.reach);
+    const int d = p.d, n = p.n;
     p.read(*this, p.y.get());
-    std::vector<std::array<int, 3>> waves;      // one of k and -k
-    for (int a = -most; a <= most; a++)
-        for (int b = -most; b <= most; b++)
-            for (int c = d == 3 ? -most : 0; c <= (d == 3 ? most : 0); c++)
-                if (a * a + b * b + c * c <= law.reach * law.reach && (a > 0 || (a == 0 && (b > 0 || (b == 0 && c > 0))))) waves.push_back({a, b, c});
+    const std::vector<std::array<int, 3>> waves = widest(law);
     std::vector<double> cosine(n), sine(n);
     for (int q = 0; q < n; q++) cosine[q] = std::cos(q * p.cell), sine[q] = std::sin(q * p.cell);
     const std::size_t each = waves.size() * 2 * d;
@@ -594,6 +619,7 @@ void Gas::drive(double time)
 void Gas::step(double dt, int count)
 {
     Parts& p = *own;
+    if (GasCard* const there = card()) { p.away = true; there->step(dt, count, turns); return; }
     cut(0.5 * dt);
     for (int i = 0; i < count; i++)
     {
@@ -631,6 +657,7 @@ double Gas::longest_step()
 /* The longest time over which nothing goes farther than to the next place. */
 double Gas::carried_step()
 {
+    if (GasCard* const there = card()) return there->carried_step();
     Parts& p = *own;
     const int d = p.d;
     p.read(*this, p.y.get());

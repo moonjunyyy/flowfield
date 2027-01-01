@@ -594,6 +594,7 @@ class FlowProgram(FlowTree, Simulator):
             before = Shown(_fluid, [_fluid.measure()], scene)
         yield before, 0.0
         _fluid = before.fluid
+        _fluid.settle()
         while _fluid.time < _until - 1e-9:
             _next = min(_until, _fluid.time + model.PART)
             _passed = _next - _fluid.time

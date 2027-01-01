@@ -267,13 +267,14 @@ Gas_new
 (PyTypeObject *type, PyObject *args, PyObject *)
 {
     Law law;
-    int bath, cut, newton, inner, threads;
-    if (!PyArg_ParseTuple(args, "iiidddddpppii", &law.dimensions, &law.grid, &law.order, &law.tau, &law.heat, &law.power, &law.reach, &law.close, &bath, &cut, &newton,
-                          &inner, &threads)) return NULL;
+    int bath, cut, newton, inner, threads, single = 0;
+    const char* device = "cpu";
+    if (!PyArg_ParseTuple(args, "iiidddddpppii|sp", &law.dimensions, &law.grid, &law.order, &law.tau, &law.heat, &law.power, &law.reach, &law.close, &bath, &cut, &newton,
+                          &inner, &threads, &device, &single)) return NULL;
     law.bath = bath, law.cut = cut, law.newton = newton;
     return guarded([&]
     {
-        auto gas = std::make_unique<Gas>(law, inner, threads);
+        auto gas = std::make_unique<Gas>(law, inner, threads, device, single);
         auto* self = reinterpret_cast<GasObject*>(type->tp_alloc(type, 0));
         if (!self) throw PythonError();
         self->busy = new std::mutex, self->gas = gas.release();
@@ -439,13 +440,14 @@ Cells_new
 (PyTypeObject *type, PyObject *args, PyObject *)
 {
     Law law;
-    int bath, cut, newton, inner, threads;
-    if (!PyArg_ParseTuple(args, "iiidddddpppii", &law.dimensions, &law.grid, &law.order, &law.tau, &law.heat, &law.power, &law.reach, &law.close, &bath, &cut, &newton,
-                          &inner, &threads)) return NULL;
+    int bath, cut, newton, inner, threads, single = 0;
+    const char* device = "cpu";
+    if (!PyArg_ParseTuple(args, "iiidddddpppii|sp", &law.dimensions, &law.grid, &law.order, &law.tau, &law.heat, &law.power, &law.reach, &law.close, &bath, &cut, &newton,
+                          &inner, &threads, &device, &single)) return NULL;
     law.bath = bath, law.cut = cut, law.newton = newton;
     return guarded([&]
     {
-        auto gas = std::make_unique<Cells>(law, inner, threads);
+        auto gas = std::make_unique<Cells>(law, inner, threads, device, single);
         auto* self = reinterpret_cast<CellsObject*>(type->tp_alloc(type, 0));
         if (!self) throw PythonError();
         self->busy = new std::mutex, self->gas = gas.release();
@@ -697,7 +699,7 @@ PyMethodDef Gas_methods[] =
 PyType_Slot Gas_slots[] =
 {
     {Py_tp_new, (void*)Gas_new}, {Py_tp_dealloc, (void*)Gas_dealloc}, {Py_tp_methods, Gas_methods},
-    {Py_tp_doc, (void*)"Gas(dimensions, grid, order, tau, heat, power, reach, close, bath, cut, newton, inner, threads)"}, {0, NULL}
+    {Py_tp_doc, (void*)"Gas(dimensions, grid, order, tau, heat, power, reach, close, bath, cut, newton, inner, threads, device, single)"}, {0, NULL}
 };
 
 PyType_Spec Gas_spec = {"flowfield._flow.Gas", sizeof(GasObject), 0, Py_TPFLAGS_DEFAULT, Gas_slots};
@@ -725,7 +727,7 @@ PyMethodDef Cells_methods[] =
 PyType_Slot Cells_slots[] =
 {
     {Py_tp_new, (void*)Cells_new}, {Py_tp_dealloc, (void*)Cells_dealloc}, {Py_tp_methods, Cells_methods},
-    {Py_tp_doc, (void*)"Cells(dimensions, grid, order, tau, heat, power, reach, close, bath, cut, newton, inner, threads)"}, {0, NULL}
+    {Py_tp_doc, (void*)"Cells(dimensions, grid, order, tau, heat, power, reach, close, bath, cut, newton, inner, threads, device, single)"}, {0, NULL}
 };
 
 PyType_Spec Cells_spec = {"flowfield._flow.Cells", sizeof(CellsObject), 0, Py_TPFLAGS_DEFAULT, Cells_slots};
@@ -792,6 +794,7 @@ PyObject* Grains_apart(PyObject*, PyObject* args)
 
 PyMethodDef Flow_functions[] =
 {
+    {"cuda_ptx", (PyCFunction)Device_cuda_ptx, METH_O, "The kernels, by CUDA's compiler alone; whether in 32 bits."},
     {"gather", Grains_trade<false>, METH_VARARGS, "(fields [count][places], grid, side, grains [many][d], out [count][many])"},
     {"spread", Grains_trade<true>,  METH_VARARGS, "(values [count][many], grid, side, grains [many][d], out [count][places]), added to out"},
     {"apart",  Grains_apart,        METH_VARARGS, "(beads [many][d], owner, radius, share, side, move [many][d]) -> how many pairs overlap"},

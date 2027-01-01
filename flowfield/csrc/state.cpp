@@ -1,16 +1,33 @@
 #include "state.h"
 
 namespace flowfield {
-namespace {
-
-constexpr double MOST_THIRD = 0.85, MOST_FOURTH = 1.5;      // of the cumulants, in heats: beyond, the speeds that carry are no longer real
-
-} // namespace
 
 State::State(const Law& law, int inner)
     : law(law), ladder(law.dimensions, law.newton ? 2 : law.order), moments(ladder), d(law.dimensions), inner(inner), pairs(d * (d + 1) / 2),
       values(law.newton ? d + 2 : 1 + ladder.fields + (inner > 0))
 {
+    for (int f = 0; f < ladder.fields; f++) weights.push_back(ways(f));
+}
+
+double State::ways(int field) const
+{
+    const std::vector<int>& I = ladder.directions[field];
+    double ways = 1;
+    int left = static_cast<int>(I.size());
+    for (int i = 0; i < d; i++)
+        for (int n = static_cast<int>(std::count(I.begin(), I.end(), i)); n > 0; n--) ways = ways * left-- / n;
+    return ways;
+}
+
+std::vector<std::array<int, 3>> widest(const Law& law)
+{
+    std::vector<std::array<int, 3>> waves;
+    const int most = static_cast<int>(law.reach), d = law.dimensions;
+    for (int a = -most; a <= most; a++)
+        for (int b = -most; b <= most; b++)
+            for (int c = d == 3 ? -most : 0; c <= (d == 3 ? most : 0); c++)
+                if (a * a + b * b + c * c <= law.reach * law.reach && (a > 0 || (a == 0 && (b > 0 || (b == 0 && c > 0))))) waves.push_back({a, b, c});
+    return waves;
 }
 
 void State::part_of(const double* is, double part[2]) const
@@ -22,12 +39,7 @@ void State::part_of(const double* is, double part[2]) const
         double sum = 0;
         for (int f = ladder.first[order]; f < ladder.first[order + 1]; f++)
         {
-            double ways = 1;                    // so many orders of its directions
-            int left = order;
-            const std::vector<int>& I = ladder.directions[f];
-            for (int i = 0; i < d; i++)
-                for (int n = static_cast<int>(std::count(I.begin(), I.end(), i)); n > 0; n--) ways = ways * left-- / n;
-            sum += ways * is[1 + f] * is[1 + f];
+            sum += weights[f] * is[1 + f] * is[1 + f];
         }
         const double size = std::sqrt(sum) / std::pow(std::max(heat, 1e-300), 0.5 * order), most = order == 3 ? MOST_THIRD : MOST_FOURTH;
         part[order - 3] = most / std::max(size, 1e-300);

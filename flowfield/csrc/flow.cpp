@@ -11,7 +11,6 @@
 #include "device/device.h"
 
 /* device/ asks for the kernels of a card: there are none here yet. */
-namespace m00nny::device { const char* const KERNELS = KERNEL_WORDS; }
 
 namespace flowfield {
 
