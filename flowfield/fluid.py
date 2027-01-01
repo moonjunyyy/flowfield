@@ -74,7 +74,7 @@ class Fluid:
     def cells(self):
         """Whether it is made of Gaussian cells: those have a mean and a variance, so what has no variance, or more than that, is on the grid."""
         _s = self.settings
-        return _s.gas and _s.by == "cells" and _s.equation == "field" and _s.order == 2
+        return _s.gas and _s.by == "cells" and _s.equation == "field" and (_s.order == 2 or "FLOWFIELD_NET" in os.environ)
 
     @property
     def viscosity(self):

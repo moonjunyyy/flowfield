@@ -288,8 +288,10 @@ struct Cells::Parts
 #include "common.inl"
 #include "plane.inl"
 #include "space.inl"
+#include "across.inl"
 
-    void go(double time) { if (d == 2) go_plane(time); else go_space(time); }
+    bool nets = std::getenv("FLOWFIELD_NET") != nullptr;
+    void go(double time) { if (d == 2 && nets) go_across(time); else if (d == 2) go_plane(time); else go_space(time); }
     void divide_all() { if (d == 2) divide(true); else divide_space(true); stale = false; }
 
     /* change(rho, u, T .. as State has them, cell) of every cell, of what its velocities are about their slope. */
@@ -322,7 +324,7 @@ Cells::Cells(const Law& law, int inner, int threads, const std::string& device, 
     : state(law, inner), law(state.law), inner(inner), pairs(state.pairs)
 {
     if (law.dimensions != 2 && law.dimensions != 3) throw std::invalid_argument("a gas has 2 or 3 dimensions");
-    if (law.newton || law.order != 2) throw std::invalid_argument("a cell is a Gaussian: its velocities have a mean and a variance, and nothing after them");
+    if (law.newton || (law.order != 2 && !std::getenv("FLOWFIELD_NET"))) throw std::invalid_argument("a cell is a Gaussian: its velocities have a mean and a variance, and nothing after them");
     if (law.grid < 8) throw std::invalid_argument("there are too few cells");
     if (!(law.tau > 0) || !(law.heat > 0) || inner < 0 || !(law.power >= 0)) throw std::invalid_argument("tau and heat are above 0, and power not below");
     own = std::make_unique<Parts>(state, threads);
@@ -678,14 +680,18 @@ void Cells::cut(double time)
         return p.directions[i].data();
     };
     turns = 0;
+    // of the last cumulants that are followed
+    const int more_ = p.thirds(), ends_ = more_ ? state.ladder.fields - state.ladder.first[law.order] : pairs;
+    p.beyond.resize(N * more_);
     double large = 0;
     for (int pass = 0; pass < 2; pass++)
-        for (int s = 0; s < pairs + (inner > 0); s++)
+        for (int s = 0; s < ends_ + (inner > 0); s++)
         {
-            const bool within = s == pairs;
+            const bool within = s == ends_;
             const auto value = [&](long i) -> double
             {
                 if (within) return p.cells[i].within;
+                if (more_) return p.beyond[i * more_ + more_ - ends_ + s];
                 for (int a = 0; a < d; a++) for (int b = a; b < d; b++) if (flowfield::at(d, a, b) == s) return p.cells[i].T[a * 3 + b];
                 return 0;
             };
@@ -697,11 +703,11 @@ void Cells::cut(double time)
             p.each(N, [&](long i) { v[i] -= mean; });
             const double norm = std::sqrt(product(v, v));
             if (!pass) { large = std::max(large, norm); continue; }
-            if (norm <= 1e-14 * std::sqrt(static_cast<double>(N)) * law.heat || norm <= 1e-3 * law.close * large) continue;
+            if (norm <= 1e-14 * std::sqrt(static_cast<double>(N)) * std::pow(law.heat, 0.5 * law.order) || norm <= 1e-3 * law.close * large) continue;
             const auto f = [&](double a)
             {
                 a = std::max(a, 0.0);
-                return std::exp(-time * (within ? a / (1 / law.tau + std::sqrt(2 * a)) : 2 * a / (1 / law.tau + std::sqrt(3 * a))));
+                return std::exp(-time * (within ? a / (1 / law.tau + std::sqrt(2 * a)) : law.order * a / (1 / law.tau + std::sqrt((law.order + 1) * a))));
             };
             p.each(N, [&](long i) { v[i] /= norm; });
             const std::vector<double> weight = through(direction, apply, product, [&](auto&& act) { p.runs(N, act); }, f, std::min(1.0, law.close * large / norm), turns);
@@ -712,6 +718,7 @@ void Cells::cut(double time)
                 sum = norm * sum + mean;
                 Parts::Cell& c = p.cells[i];
                 if (within) { c.within = sum; return; }
+                if (more_) { p.beyond[i * more_ + more_ - ends_ + s] = sum; return; }
                 for (int a = 0; a < d; a++) for (int b = a; b < d; b++) if (flowfield::at(d, a, b) == s) c.T[a * 3 + b] = c.T[b * 3 + a] = sum;
             });
         }
@@ -737,15 +744,17 @@ void Cells::drive(double time)
         {
             const double turn = k[0] * p.cells[i].x[0] + k[1] * p.cells[i].x[1] + k[2] * p.cells[i].x[2];
             cosine[i] = std::cos(turn), sine[i] = std::sin(turn);
-            for (int a = 0; a < d; a++) sums[a * 2] += 2 * p.cells[i].u[a] * cosine[i] / p.N, sums[a * 2 + 1] += 2 * p.cells[i].u[a] * sine[i] / p.N;
+            for (int a = 0; a < d; a++) sums[a * 2] += 2 * p.loaded(i) * p.cells[i].u[a] * cosine[i] / p.N, sums[a * 2 + 1] += 2 * p.loaded(i) * p.cells[i].u[a] * sine[i] / p.N;
         }
         p.each(p.N, [&](long i) { for (int a = 0; a < d; a++) push[i][a] += sums[a * 2] * cosine[i] + sums[a * 2 + 1] * sine[i]; });
     }
     double mean[3] = {}, along = 0, square = 0;
     const double part = p.amount / std::pow(SIDE, d);
-    for (const Vector& one : push) for (int a = 0; a < d; a++) mean[a] += one[a] / p.N;
+    double whole = 0;
+    for (long i = 0; i < p.N; i++) whole += p.loaded(i);
+    for (long i = 0; i < p.N; i++) for (int a = 0; a < d; a++) mean[a] += p.loaded(i) * push[i][a] / whole;
     for (long i = 0; i < p.N; i++)
-        for (int a = 0; a < d; a++) push[i][a] -= mean[a], along += part * p.cells[i].u[a] * push[i][a], square += part * push[i][a] * push[i][a];
+        for (int a = 0; a < d; a++) push[i][a] -= mean[a], along += part * p.loaded(i) * p.cells[i].u[a] * push[i][a], square += part * p.loaded(i) * push[i][a] * push[i][a];
     if (!(square > 0)) return;
     const double by = (std::sqrt(along * along + 2 * square * law.power * time) - along) / square;
     p.each(p.N, [&](long i) { for (int a = 0; a < d; a++) p.cells[i].u[a] += by * push[i][a]; });
@@ -788,7 +797,9 @@ double Cells::longest_step()
             heat += p.cells[i].T[a * 4] / p.d;
             for (int b = 0; b < p.d; b++) { double k = 0; for (int e = 0; e < p.d; e++) k += one[a * 3 + e] * p.cells[i].C[e * 3 + b]; slope += k * k; }
         }
-        const double fast = std::sqrt(heat) / (FLIGHT * std::pow(p.room[i], 1.0 / p.d)) + 2 * std::sqrt(slope);
+        double through = 0;
+        if (p.nets && p.stands()) for (int a = 0; a < p.d; a++) through += p.cells[i].u[a] * p.cells[i].u[a];
+        const double fast = (std::sqrt(heat) + std::sqrt(through / 3)) / (FLIGHT * std::pow(p.room[i], 1.0 / p.d)) + 2 * std::sqrt(slope);
         most = fast > most || std::isnan(fast) ? fast : most;
     }
     double dt = 1 / most;
@@ -808,7 +819,7 @@ void Cells::kick(const double* momentum)
     for (int a = 0; a < d; a++)
     {
         for (long q = 0; q < size; q++) wanted[a] += momentum[a * size + q] * std::pow(p.even, d) / p.amount;
-        for (const Vector& one : push) got[a] += one[a];
+        for (long i = 0; i < p.N; i++) got[a] += p.loaded(i) * push[i][a];
     }
     p.each(p.N, [&](long i) { for (int a = 0; a < d; a++) p.cells[i].u[a] += push[i][a] + (wanted[a] - got[a]) / p.N; });
 }

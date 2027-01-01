@@ -39,7 +39,7 @@ void inside(Vector& x) const
         if (!ends[a]) x[a] = wrapped(x[a]);
         else x[a] = std::clamp(x[a], sides[a][0].open ? sides[a][0].at + 1e-6 * even : 1e-9, (sides[a][1].open ? sides[a][1].at : SIDE) - 1e-6 * even);
 }
-double loaded(long k) const { return d == 2 ? 1 : load[k]; }        // so much of `amount` a cell has
+double loaded(long k) const { return load.empty() ? 1 : load[k]; }        // so much of `amount` a cell has
 
 /* What the threads have found, together. */
 void gather(std::vector<double>& got, std::vector<double>& edge, int each_)
@@ -288,6 +288,15 @@ void round_off(double time)
         Matrix T = now(part);
         double within = heat + part * (c.within - heat);
         if (!above(d, T, 0.2) || (inner && !(within > 0.2 * heat))) part = std::max(part, 0.0), T = now(part), within = heat + part * (c.within - heat);
+        if (const int more_ = thirds(); more_ && static_cast<long>(beyond.size()) == N * more_)     // and what comes after the second with it
+        {
+            double is[MOST_VALUES] = {};
+            for (int a = 0; a < d; a++) for (int b = a; b < d; b++) is[1 + d + at(d, a, b)] = c.T[a * 3 + b];
+            for (int e = 0; e < more_; e++) is[1 + state.ladder.first[3] + e] = beyond[i * more_ + e];
+            const double v[3] = {0, 0, 0};
+            state.mix(is, std::min(1 - part, 1.0), v, heat);
+            for (int e = 0; e < more_; e++) beyond[i * more_ + e] = is[1 + state.ladder.first[3] + e];
+        }
         c.T = T;
         if (inner) c.within = within;
     });
