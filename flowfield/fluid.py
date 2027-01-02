@@ -21,8 +21,8 @@ class Settings:
     grid: int = param(128, choices=(16, 24, 32, 40, 48, 64, 72, 80, 96, 120, 128, 160, 192, 256, 384, 512), help="Cells along a side of the box, 2 pi long, where all have the same room; and the places at which the fluid is looked at")
     equation: str = param("field", choices=("field", "newton"), help="field: velocity and heat tensor; newton: Navier-Stokes of the viscosity heat * tau")
     gas: bool = param(True, help="The density moves: each place keeps an amount of the fluid, and that amount presses as density * Theta and carries sound; without it the density is kept at 1")
-    by: str = param("cells", choices=("cells", "grid"), help="cells: the gas as Gaussians of the same amount, whose mean velocity is u and whose variance is the heat; grid: what goes over the faces of places that stand still")
-    lean: bool = param(True, help="Cells are dealt out by the velocity as well as by the place, so that they lie flat where it changes")
+    by: str = param("cells", choices=("cells", "dealt", "grid"), help="cells: the gas as Gaussians of the same amount, whose mean velocity is u and whose variance is the heat, and which give each other what goes over their edges; dealt: the same Gaussians, flown and dealt out anew in every step (order 2 alone); grid: what goes over the faces of places that stand still")
+    lean: bool = param(False, help="Cells are dealt out by the velocity as well as by the place, so that they lie flat where it changes")
     inner: int = param(0, choices=(0, 1, 2, 3, 4, 5), help="Directions of heat within a molecule; sound runs at sqrt((1 + 2 / (dimensions + inner)) heat), air has 5 in all")
     order: int = param(2, choices=(2, 3, 4), help="The last cumulant of the velocities that is followed: 2 Theta, 3 the flow of heat too, 4 one more; D stands for what is beyond")
     start: str = param("layers", choices=("layers", "random", "taylor-green", "still"), help="The velocity at the beginning; its mean square is 1")
@@ -72,9 +72,9 @@ class Fluid:
 
     @property
     def cells(self):
-        """Whether it is made of Gaussian cells: those have a mean and a variance, so what has no variance, or more than that, is on the grid."""
+        """Whether it is made of Gaussian cells."""
         _s = self.settings
-        return _s.gas and _s.by == "cells" and _s.equation == "field" and (_s.order == 2 or "FLOWFIELD_NET" in os.environ)
+        return _s.gas and _s.by in ("cells", "dealt") and _s.equation == "field"
 
     @property
     def viscosity(self):
@@ -87,7 +87,8 @@ class Fluid:
         _law = (_s.dimensions, _s.grid, _s.order, _s.tau, _s.heat, _s.power, 2.5, _s.close, _s.bath, _s.cut, _s.equation == "newton")
         self.on = self._where()
         if _s.gas:
-            self._flow = (native.Cells if self.cells else native.Gas)(*_law, _s.inner, self._threads, self.on.device, self.on.single)
+            _on = (*_law, _s.inner, self._threads, self.on.device, self.on.single)
+            self._flow = native.Cells(*_on, _s.by == "dealt") if self.cells else native.Gas(*_on)
         else:
             self._flow = native.Flow(*_law, self._threads)
         if self.cells and lay:
@@ -100,6 +101,8 @@ class Fluid:
         _s = self.settings
         if not _s.gas:
             return devices.choose(say("the fluid that keeps its density", "밀도가 그대로인 유체"), able=())
+        if self.cells and _s.by == "cells":
+            return devices.choose(say("Gaussian cells", "가우시안 셀"), able=())
         return devices.choose(say("Gaussian cells", "가우시안 셀") if self.cells else say("the gas on the grid", "격자 위의 기체"), usual="single")
 
     def settle(self):
@@ -185,12 +188,12 @@ class Fluid:
         """Goes on from here with other settings, or with something else in the box; the grid stays."""
         if (settings.grid, settings.dimensions) != (self.settings.grid, self.settings.dimensions):
             raise ValueError("a fluid keeps its grid")
-        _before, _cells = self._flow, self.cells
+        _before, _cells, _by = self._flow, self.cells, self.settings.by
         _walls = lambda _s: [] if _s is None else [(_i.shape, _i.given) for _i in _s.items if _i.kind == "wall"]      # noqa: E731
         _same = str(_walls(self.scene)) == str(_walls(scene)) and (scene is None or scene is self.scene or not scene.moves())
         _old = [_i for _i in self.scene.items if _i.kind == "wall"] if self.scene is not None else []
         self.settings, self.scene = settings, scene
-        _stay = _cells and self.cells and _same
+        _stay = _cells and self.cells and _same and _by == settings.by
         if _stay:                               # the bodies are those there were, of the lines of the new scene
             _of = dict(zip([_i.line for _i in _old], [_i for _i in scene.items if _i.kind == "wall"])) if scene is not None else {}
             self._bodies = [[_of[_i.line] for _i in _items] for _items in self._bodies]

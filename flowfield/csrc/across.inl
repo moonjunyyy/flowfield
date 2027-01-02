@@ -7,13 +7,13 @@
 out of the one and into the other. How fast the edges move besides is the one thing that is free: so that as much goes out of every cell as comes in. An edge goes by
 (z_k - z_j) / 2 |N| when the lifts change by z, so that is one equation on the net, and what it leaves for the cells to give each other is rho Theta.n: that is the pressure. */
 struct Edge { double long_ = 0; Vector at{}; int twin = -1; };          // by the same number as `beside`: its middle from the site; the number of it from the other side
-struct Wall { double long_; Vector at, n; int body; };                  // what is solid beside a cell; body -1: a side of the box
+struct Wall { double long_; Vector at, n; int body; Vector to{}; };                  // what is solid beside a cell; body -1: a side of the box
 std::vector<Edge> across;
 std::vector<std::vector<Wall>> walled;
 struct Lay { std::vector<Vector> site, leans; std::vector<double> lift; Matrix metric; };      // where the edges are
 std::vector<double> beyond;                     // [cells][..]: the cumulants after the second
 std::vector<double> kept, first_, second_, prime, slopes_, over_, drop_;
-static constexpr double CALM = 0.1;            // of what evens out a jump, where the fluid is smooth
+static constexpr double CALM = 0.05;            // of what evens out a jump, where the fluid is smooth
 
 int thirds() const { return state.ladder.order > 2 ? state.ladder.fields - state.ladder.first[3] : 0; }
 
@@ -33,14 +33,59 @@ double gone(const Lay& lay, long k, int j, const Vector& x, double& steep) const
     return (0.5 * (far - lay.lift[j] + lay.lift[k]) - over) / size;
 }
 
-/* The edges of the parts of the plane, each with its other side, and what is solid. */
-void edge_plane()
+void edge_space(long k, Vector& left)
 {
-    across.assign(N * MOST_BESIDE, {}), walled.resize(N);
+    Solid q;
+    double open_[3] = {0, 0, 0};
+    for (long e = shapes_of[k]; e < shapes_of[k + 1]; e++)
+    {
+        pools[shapes[e].pool].get(shapes[e], q);
+        for (int f = 0; f < q.faces; f++)
+        {
+            double n_[3], mid[3] = {0, 0, 0}, all = 0;
+            q.out(f, n_);
+            const double twice = std::sqrt(n_[0] * n_[0] + n_[1] * n_[1] + n_[2] * n_[2]);
+            if (!(twice > 1e-12 * even * even)) continue;
+            const double* const o = q.x[q.round[q.start[f]]];
+            for (int c = q.start[f] + 1; c + 1 < q.start[f + 1]; c++)
+            {
+                const double *const a = q.x[q.round[c]], *const b = q.x[q.round[c + 1]], u[3] = {a[0] - o[0], a[1] - o[1], a[2] - o[2]}, w[3] = {b[0] - o[0], b[1] - o[1], b[2] - o[2]};
+                const double one = ((u[1] * w[2] - u[2] * w[1]) * n_[0] + (u[2] * w[0] - u[0] * w[2]) * n_[1] + (u[0] * w[1] - u[1] * w[0]) * n_[2]) / twice;
+                all += one;
+                for (int x = 0; x < 3; x++) mid[x] += one * (o[x] + a[x] + b[x]) / 3;
+            }
+            for (int x = 0; x < 3; x++) mid[x] /= all;
+            const double size = 0.5 * twice;
+            int body = -1;
+            if (q.of[f] >= 0) { Edge& e_ = across[k * MOST_BESIDE + q.of[f]]; e_.long_ += size; for (int x = 0; x < 3; x++) e_.at[x] += size * mid[x]; }
+            else
+            {
+                if (q.of[f] == -2)
+                {
+                    double most = -1e9;
+                    Vector there;
+                    for (int x = 0; x < 3; x++) there[x] = site[k][x] + mid[x] + 0.02 * even * n_[x] / twice;
+                    for (std::size_t b = 0; b < bodies.size(); b++) if (const double one = deep(bodies[b], there); one > most) most = one, body = static_cast<int>(b);
+                    if (most < -0.02) continue;         // between two pieces of the same cell
+                }
+                walled[k].push_back({size, {mid[0], mid[1], mid[2]}, {n_[0] / twice, n_[1] / twice, n_[2] / twice}, body});
+            }
+            for (int x = 0; x < 3; x++) open_[x] += 0.5 * n_[x];
+        }
+    }
+    for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) if (Edge& e = across[s]; e.long_ > 0) for (int a = 0; a < 3; a++) e.at[a] /= e.long_;
+    left = {open_[0], open_[1], open_[2]};
+}
+/* The edges of the parts, in space the faces, each with its other side, and what is solid. */
+void edge_all()
+{
+    across.resize(N * MOST_BESIDE), walled.resize(N);
     std::vector<Vector> left_(N);
     each(N, [&](long k)
     {
         walled[k].clear();
+        std::fill(across.begin() + k * MOST_BESIDE, across.begin() + k * MOST_BESIDE + besides[k], Edge{});
+        if (d == 3) return edge_space(k, left_[k]);
         double open_[2] = {0, 0};
         const auto round = [&](const Polygon& q)
         {
@@ -77,16 +122,16 @@ void edge_plane()
         {
             const Edge& e = across[s];
             if (!(e.long_ > 0)) continue;
-            const double size = std::hypot(beside[s].x, beside[s].y), by = (e.twin < 0 ? 0 : across[std::min<long>(s, e.twin)].long_) - e.long_;
-            open_[0] += by * beside[s].x / size, open_[1] += by * beside[s].y / size;
+            const double size = std::hypot(beside[s].x, beside[s].y, beside[s].z), by = (e.twin < 0 ? 0 : across[std::min<long>(s, e.twin)].long_) - e.long_;
+            open_[0] += by * beside[s].x / size, open_[1] += by * beside[s].y / size, open_[2] += by * beside[s].z / size;
         }
-        const double left = std::hypot(open_[0], open_[1]);
-        if (left < 1e-14 * even) return;
+        const double left = std::hypot(open_[0], open_[1], open_[2]);
+        if (left < 1e-14 * (d == 2 ? even : even * even)) return;
         int body = -1;
         double most = -1e9;
         for (std::size_t b = 0; b < bodies.size(); b++) if (const double one = deep(bodies[b], site[k]); one > most) most = one, body = static_cast<int>(b);
         if (!walled[k].empty()) body = walled[k][0].body;
-        walled[k].push_back({left, walled[k].empty() ? Vector{0, 0, 0} : walled[k][0].at, {-open_[0] / left, -open_[1] / left, 0}, body});
+        walled[k].push_back({left, walled[k].empty() ? Vector{0, 0, 0} : walled[k][0].at, {-open_[0] / left, -open_[1] / left, -open_[2] / left}, body});
     });
 }
 void twins()
@@ -102,71 +147,174 @@ void twins()
     });
 }
 
-/* What the fluid is in the middle of every part, as State has it, and its slopes. */
-void read_all(const std::vector<double>& q, const std::vector<double>& has)
+/* The edges as a list, each once, and what of the parts goes into slopes: all that is the same as long as the parts are. */
+struct Line { int k, j; double long_, n[3], to[2][3]; };                // to: from the middle of the part on each side to that of the edge
+std::vector<Line> lines;
+std::vector<int> line_of, threads_from;         // by the number of `beside`: that of the line, +1, below 0 from the other side; 0: none
+std::vector<double> lean_to;                    // [cells][MOST_BESIDE][d]: so much of the difference to that one is a slope
+std::vector<Vector> middle_;                    // of every part, from its site
+std::vector<Matrix> lies;                       // and its variance
+bool strung = false;                            // whether all of this is of the parts as they are
+void net_up()
 {
-    const int V = state.values;
-    prime.resize(N * V), slopes_.resize(N * V * d), middle_.resize(N);
+    strung = true;
+    middle_.resize(N), lies.resize(N), line_of.assign(N * MOST_BESIDE, 0), lean_to.resize(N * MOST_BESIDE * d);
+    std::vector<int> from(N + 1, 0);
     each(N, [&](long k)
     {
-        double* const is = prime.data() + k * V;
-        state.read(q.data() + k * V, is);
-        is[0] *= amount / has[k];
-        if (d == 2) { Integrals m; m.add(part[k]); for (const Polygon& p : more[k]) m.add(p); middle_[k] = m.one > 0 ? Vector{m.x / m.one, m.y / m.one, 0} : Vector{0, 0, 0}; }
+        int count = 0;
+        for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) count += across[s].twin >= 0 && beside[s].which > k;
+        from[k + 1] = count, middle_[k] = {0, 0, 0}, lies[k] = Matrix{};
+        if (d == 3)
+        {
+            Contents m;
+            Solid body;
+            for (long e = shapes_of[k]; e < shapes_of[k + 1]; e++) pools[shapes[e].pool].get(shapes[e], body), m.add(body);
+            if (!(m.one() > 0)) return;
+            for (int a = 0; a < 3; a++) middle_[k][a] = m.x(a) / m.one();
+            for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) lies[k][a * 3 + b] = m.xx(a, b) / m.one() - middle_[k][a] * middle_[k][b];
+            return;
+        }
+        Integrals m;
+        m.add(part[k]);
+        for (const Polygon& p : more[k]) m.add(p);
+        const double x = m.one > 0 ? m.x / m.one : 0, y = m.one > 0 ? m.y / m.one : 0;
+        middle_[k] = {x, y, 0};
+        if (m.one > 0) lies[k] = {m.xx / m.one - x * x, m.xy / m.one - x * y, 0, m.xy / m.one - x * y, m.yy / m.one - y * y, 0, 0, 0, 0};
+    });
+    for (long k = 0; k < N; k++) from[k + 1] += from[k];
+    lines.resize(from[N]);
+    each(N, [&](long k)
+    {
+        int e = from[k];
+        for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++)
+        {
+            const int j = beside[s].which;
+            if (across[s].twin < 0 || j < k) continue;
+            Line& o = lines[e];
+            const double size = std::hypot(beside[s].x, beside[s].y, beside[s].z);
+            o.k = static_cast<int>(k), o.j = j, o.long_ = across[s].long_, o.n[0] = beside[s].x / size, o.n[1] = beside[s].y / size, o.n[2] = beside[s].z / size;
+            for (int a = 0; a < 3; a++) o.to[0][a] = a < d ? across[s].at[a] - middle_[k][a] : 0, o.to[1][a] = a < d ? apart(a, site[k][a] + across[s].at[a] - site[j][a]) - middle_[j][a] : 0;
+            line_of[s] = e + 1, line_of[across[s].twin] = -(e + 1), e++;
+        }
     });
     each(N, [&](long k)
     {
         Matrix m{};
-        double p[MOST_VALUES][3] = {}, low[MOST_VALUES], high[MOST_VALUES];
-        const double* const mine = prime.data() + k * V;
-        std::copy(mine, mine + V, low), std::copy(mine, mine + V, high);
-        for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++)
+        double* const to = lean_to.data() + k * MOST_BESIDE * d;
+        for (int s = 0; s < besides[k]; s++)
         {
-            if (across[s].twin < 0) continue;
-            const long j = beside[s].which;
-            double r[3] = {0, 0, 0};
-            for (int a = 0; a < d; a++) r[a] = apart(a, site[j][a] - site[k][a]) + middle_[j][a] - middle_[k][a];
-            const double w = across[s].long_ / std::max(r[0] * r[0] + r[1] * r[1] + r[2] * r[2], 1e-6 * even * even), *const other = prime.data() + j * V;
-            for (int a = 0; a < d; a++) for (int b = 0; b < d; b++) m[a * 3 + b] += w * r[a] * r[b];
-            for (int v = 0; v < V; v++)
-            {
-                const double by = w * (other[v] - mine[v]);
-                for (int a = 0; a < d; a++) p[v][a] += by * r[a];
-                low[v] = std::min(low[v], other[v]), high[v] = std::max(high[v], other[v]);
-            }
+            const int e = line_of[k * MOST_BESIDE + s];
+            if (!e) continue;
+            const Line& o = lines[std::abs(e) - 1];
+            const double sign = e > 0 ? 1 : -1;
+            double r[3] = {0, 0, 0}, square = 0;
+            for (int a = 0; a < d; a++) r[a] = sign * (o.to[0][a] - o.to[1][a]), square += r[a] * r[a];
+            const double w = o.long_ / std::max(square, 1e-6 * even * even);
+            for (int a = 0; a < d; a++) { to[s * d + a] = w * r[a]; for (int b = 0; b < d; b++) m[a * 3 + b] += w * r[a] * r[b]; }
         }
-        double* const to = slopes_.data() + k * V * d;
-        std::fill(to, to + V * d, 0.0);
-        if (plain_ || !above(d, m, 4e-3)) return;
-        const Matrix one = inverse(d, m);
-        double heat = 0;
-        for (int a = 0; a < d; a++) heat += mine[1 + d + a] / d;
-        for (int v = 0; v < V; v++)
+        for (Wall& w : walled[k])               // at a wall the fluid goes as that does, and nothing else of it changes toward it
         {
-            double* const g = to + v * d;
-            for (int a = 0; a < d; a++) for (int b = 0; b < d; b++) g[a] += one[a * 3 + b] * p[v][b];
-            // no new extreme, where it is more than a ripple
-            double least = 1;
-            for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++)
-            {
-                if (across[s].twin < 0) continue;
-                double step = 0;
-                for (int a = 0; a < d; a++) step += g[a] * (across[s].at[a] - middle_[k][a]);
-                const double room_ = step > 0 ? high[v] - mine[v] : low[v] - mine[v];
-                if (std::abs(step) > std::abs(room_)) least = std::min(least, room_ / step);
-            }
-            const double size = scale(v, mine[0], heat), range = (high[v] - low[v]) / (0.3 * size), t = range * range / (1 + range * range);
-            least = 1 - t * (1 - least);
-            for (int a = 0; a < d; a++) g[a] *= least;
+            w.to = {0, 0, 0};
+            if (w.body < 0) continue;
+            double way_ = 0;
+            for (int a = 0; a < d; a++) way_ += w.n[a] * (w.at[a] - middle_[k][a]);
+            if (!(way_ > 0.05 * even)) continue;
+            const double weight_ = w.long_ / (way_ * way_);
+            for (int a = 0; a < d; a++) { w.to[a] = weight_ * way_ * w.n[a]; for (int b = 0; b < d; b++) m[a * 3 + b] += w.to[a] * way_ * w.n[b]; }
+        }
+        const bool fine_ = above(d, m, 4e-3);
+        const Matrix one = fine_ ? inverse(d, m) : Matrix{};
+        for (int s = 0; s < besides[k]; s++)
+        {
+            double r[3] = {0, 0, 0};
+            for (int a = 0; a < d; a++) for (int b = 0; b < d; b++) r[a] += one[a * 3 + b] * to[s * d + b];
+            for (int a = 0; a < d; a++) to[s * d + a] = r[a];
+        }
+        for (Wall& w : walled[k])
+        {
+            Vector r = {0, 0, 0};
+            for (int a = 0; a < d; a++) for (int b = 0; b < d; b++) r[a] += one[a * 3 + b] * w.to[b];
+            w.to = r;
         }
     });
 }
-std::vector<Vector> middle_;                    // of every part, from its site
-double scale(int v, double rho, double heat) const
+
+/* What the fluid is in the middle of every part, as State has it, and its slopes: of the values `from` .. `to`. */
+void read_all(const std::vector<double>& q, const std::vector<double>& has, int from = 0, int to = 0)
 {
-    if (v == 0) return rho;
-    if (inner && v == state.values - 1) return heat;
-    return std::pow(heat, 0.5 * static_cast<double>(state.ladder.directions[v - 1].size()));
+    const int V = state.values;
+    if (!to) to = V;
+    prime.resize(N * V), slopes_.resize(N * d * V);
+    each(N, [&](long k) { double* const is = prime.data() + k * V; state.read(q.data() + k * V, is), is[0] *= amount / has[k]; });
+    each(N, [&](long k)
+    {
+        double low[MOST_VALUES], high[MOST_VALUES], least[MOST_VALUES], size[MOST_VALUES];
+        const double *const mine = prime.data() + k * V, *const by = lean_to.data() + k * MOST_BESIDE * d;
+        double* const g = slopes_.data() + k * d * V;
+        std::fill(g, g + d * V, 0.0);
+        if (plain_) return;
+        std::copy(mine, mine + V, low), std::copy(mine, mine + V, high);
+        for (int s = 0; s < besides[k]; s++)
+        {
+            const int e = line_of[k * MOST_BESIDE + s];
+            if (!e) continue;
+            const double* const other = prime.data() + static_cast<long>(beside[k * MOST_BESIDE + s].which) * V;
+            for (int a = 0; a < d; a++)
+            {
+                const double w = by[s * d + a];
+                double* const to_ = g + a * V;
+                for (int v = from; v < to; v++) to_[v] += w * (other[v] - mine[v]);
+            }
+            for (int v = from; v < to; v++) low[v] = other[v] < low[v] ? other[v] : low[v], high[v] = other[v] > high[v] ? other[v] : high[v];
+        }
+        for (const Wall& w : walled[k])
+        {
+            if (w.body < 0 || (w.to[0] == 0 && w.to[1] == 0 && w.to[2] == 0)) continue;
+            const Vector v_ = surface(bodies[w.body], {site[k][0] + w.at[0], site[k][1] + w.at[1], site[k][2] + w.at[2]});
+            for (int v = 1; v <= d; v++)
+            {
+                for (int a = 0; a < d; a++) g[a * V + v] += w.to[a] * (v_[v - 1] - mine[v]);
+                low[v] = std::min(low[v], v_[v - 1]), high[v] = std::max(high[v], v_[v - 1]);
+            }
+            if (const double warm = bodies[w.body].heat; !std::isnan(warm))
+                for (int v = 1 + d; v < V; v++)
+                {
+                    if (v < from || v >= to || !(v <= 2 * d || (inner && v == V - 1))) continue;
+                    for (int a = 0; a < d; a++) g[a * V + v] += w.to[a] * (warm - mine[v]);
+                    low[v] = std::min(low[v], warm), high[v] = std::max(high[v], warm);
+                }
+        }
+        // no new extreme, where it is more than a ripple
+        double heat = 0;
+        for (int a = 0; a < d; a++) heat += mine[1 + d + a] / d;
+        scales(mine[0], heat, size);
+        double most = 0;
+        for (int v = from; v < to; v++) { const double range = (high[v] - low[v]) / (0.3 * size[v]); least[v] = 1, size[v] = range * range / (1 + range * range), most = size[v] > most ? size[v] : most; }
+        if (most < 1e-3) return;
+        for (int s = 0; s < besides[k]; s++)
+        {
+            const int e = line_of[k * MOST_BESIDE + s];
+            if (!e) continue;
+            const double* const x = lines[std::abs(e) - 1].to[e > 0 ? 0 : 1];
+            for (int v = from; v < to; v++)
+            {
+                double step = 0;
+                for (int a = 0; a < d; a++) step += g[a * V + v] * x[a];
+                const double room_ = step > 0 ? high[v] - mine[v] : low[v] - mine[v], part_ = std::abs(room_) / (std::abs(step) + 1e-300);
+                least[v] = part_ < least[v] ? part_ : least[v];
+            }
+        }
+        for (int a = 0; a < d; a++) for (int v = from; v < to; v++) g[a * V + v] *= 1 - size[v] * (1 - least[v]);
+    });
+}
+/* How large each value is taken to be, of a gas that is so dense and so warm. */
+void scales(double rho, double heat, double* to) const
+{
+    const double root = std::sqrt(std::max(heat, 0.0)), powers[5] = {1, root, heat, heat * root, heat * heat};
+    to[0] = rho;
+    for (int f = 0; f < state.ladder.fields; f++) to[1 + f] = powers[state.ladder.directions[f].size()];
+    if (inner) to[state.values - 1] = heat;
 }
 
 /* What goes over a unit of an edge of the normal n that moves at w along it, from a to b. */
@@ -210,94 +358,189 @@ void flux(const double* a, const double* b, const double* n_, double w, double r
 void at_edge(long k, const Vector& x, double* is) const
 {
     const int V = state.values;
-    const double *const mine = prime.data() + k * V, *const g = slopes_.data() + k * V * d;
-    for (int v = 0; v < V; v++) { is[v] = mine[v]; for (int a = 0; a < d; a++) is[v] += g[v * d + a] * (x[a] - middle_[k][a]); }
-    if (!(is[0] > 0.2 * mine[0]) || !(least_of(d, is + 1 + d) > 0.02 * least_of(d, mine + 1 + d)) || (inner && !(is[V - 1] > 0.1 * mine[V - 1]))) std::copy(mine, mine + V, is);
-}
-/* How rough it is there: 1 where the two sides do not agree on what is between them. */
-double rough_(const double* a, const double* b, long k, long j) const
-{
-    double most = 0;
-    const double *const p = prime.data() + k * state.values, *const q = prime.data() + j * state.values, heat = 0.5 * (p[1 + d] + q[1 + d]);
-    for (int v = 0; v <= d; v++)
-        if (const double size = scale(v, 0.5 * (p[0] + q[0]), heat), one = std::abs(a[v] - b[v]) / (std::abs(p[v] - q[v]) + 0.05 * size); one > most) most = one;
-    if (plain_) return 1;
-    return CALM + (1 - CALM) * std::min(1.0, 2 * most * most / (most * most + 0.25));
+    const double *const mine = prime.data() + k * V, *const g = slopes_.data() + k * d * V;
+    std::copy(mine, mine + V, is);
+    for (int a = 0; a < d; a++) for (int v = 0; v < V; v++) is[v] += g[a * V + v] * (x[a] - middle_[k][a]);
+    if (!(is[0] > 0.2 * mine[0]) || !(is[1 + d] > 0) || !(least_of(d, is + 1 + d) > 0.02 * least_of(d, mine + 1 + d)) || (inner && !(is[V - 1] > 0.1 * mine[V - 1]))) std::copy(mine, mine + V, is);
 }
 
-/* What goes out of every cell in `time`, of each value, in amounts of a cell: over the edges that go `way(s)`, where they are. */
-template <typename F>
-void give(double time, F&& way, std::vector<double>& out, std::vector<Vector>* took)
+/* What goes over every edge in `time`, while it goes `way`, from the one to the other: over_, in amounts of a cell; and so much less for each length that it goes farther: mean_. */
+std::vector<double> mean_;
+void give(double time, const std::vector<double>& way)
 {
     const int V = state.values;
-    over_.resize(N * MOST_BESIDE * V), out.assign(N * V, 0.0);
-    each(N, [&](long k)
+    const long all_ = static_cast<long>(lines.size());
+    over_.resize(all_ * V), mean_.resize(all_ * V);
+    const Kernels& k_ = kernels();
+    const double far = state.farthest();
+    runs(all_, [&](long from, long to)
     {
-        double a[MOST_VALUES], b[MOST_VALUES];
-        for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++)
+        Edges e;
+        for (; from < to; from += Edges::SOME)
         {
-            const long j = beside[s].which;
-            if (across[s].twin < 0 || j < k) continue;
-            at_edge(k, across[s].at, a);
-            Vector there = {0, 0, 0};
-            for (int e = 0; e < d; e++) there[e] = apart(e, site[k][e] + across[s].at[e] - site[j][e]);
-            at_edge(j, there, b);
-            const double size = std::hypot(beside[s].x, beside[s].y, beside[s].z), n_[3] = {beside[s].x / size, beside[s].y / size, beside[s].z / size}, by = time * across[std::min<long>(s, across[s].twin)].long_ / amount;
-            double* const to = over_.data() + s * V;
-            flux(a, b, n_, way(k, s) / time, rough_(a, b, k, j), to);
-            for (int v = 0; v < V; v++) to[v] *= by;
+            const int some = static_cast<int>(std::min<long>(Edges::SOME, to - from));
+            for (int q = 0; q < some; q++)
+            {
+                const Line& o = lines[from + q];
+                for (int a = 0; a < 3; a++) e.n[a][q] = o.n[a];
+                e.w[q] = way[from + q] / time;
+                const int who[2] = {o.k, o.j};
+                for (int s = 0; s < 2; s++)
+                {
+                    const double *const is = prime.data() + static_cast<long>(who[s]) * V, *const g = slopes_.data() + static_cast<long>(who[s]) * d * V, *const x = o.to[s];
+                    if (d == 2) for (int v = 0; v < V; v++) e.is[s][v][q] = is[v], e.by[s][v][q] = g[v] * x[0] + g[V + v] * x[1];
+                    else for (int v = 0; v < V; v++) e.is[s][v][q] = is[v], e.by[s][v][q] = g[v] * x[0] + g[V + v] * x[1] + g[2 * V + v] * x[2];
+                }
+            }
+            k_.over(state.ladder, state.moments, inner > 0, far, plain_ ? 1.0 : CALM, e, some);
+            for (int q = 0; q < some; q++)
+            {
+                const double by = lines[from + q].long_ / amount;
+                double *const o = over_.data() + (from + q) * V, *const m = mean_.data() + (from + q) * V;
+                for (int v = 0; v < V; v++) o[v] = time * by * e.out[v][q], m[v] = by * e.mean[v][q];
+            }
         }
     });
-    each(N, [&](long k, int thread)
+}
+/* And what goes out of every cell over all its edges, and into what is solid or beyond the box: added to `out`. */
+void gather_edges(std::vector<double>& out)
+{
+    const int V = state.values;
+    each(N, [&](long k)
     {
         double* const sum = out.data() + k * V;
         for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++)
         {
-            if (across[s].twin < 0) continue;
-            const bool mine = beside[s].which > k;
-            const double* const from = over_.data() + (mine ? s : across[s].twin) * V;
-            for (int v = 0; v < V; v++) sum[v] += mine ? from[v] : -from[v];
+            const int e = line_of[s];
+            if (!e) continue;
+            const double *const from = over_.data() + static_cast<long>(std::abs(e) - 1) * V, sign = e > 0 ? 1 : -1;
+            for (int v = 0; v < V; v++) sum[v] += sign * from[v];
         }
-        double a[MOST_VALUES], b[MOST_VALUES], f[MOST_VALUES];
+    });
+}
+/* What goes over a unit of a wall of the normal n that goes with v: of the velocities that run into it every one comes back as it came, turned round about v, or, where the wall has a heat,
+as warm as that. So it is twice what the half of a Gaussian that runs into it brings. f: has what is after the second moments. */
+void thrown_back(const double* is, const double* n_, const Vector& v, double heat, double* f) const
+{
+    const int V = state.values;
+    double a = 0, s2 = 0, tn[3] = {0, 0, 0}, u[3] = {0, 0, 0}, P[3] = {0, 0, 0};
+    const auto T = [&](int i, int j) { return is[1 + d + at(d, std::min(i, j), std::max(i, j))]; };
+    for (int i = 0; i < d; i++) u[i] = is[1 + i] - v[i], a += n_[i] * u[i];
+    for (int i = 0; i < d; i++) { for (int j = 0; j < d; j++) tn[i] += n_[j] * T(i, j); s2 += n_[i] * tn[i]; }
+    const double s = std::sqrt(std::max(s2, 1e-300)), x = a / s, under = 0.5 * std::erfc(-x / M_SQRT2), bell = std::exp(-0.5 * x * x) / std::sqrt(2 * M_PI);
+    const double one = a * under + s * bell, two = (a * a + s2) * under + a * s * bell, three = a * two + 2 * s2 * one;      // of v.n, its square and its cube, where it is above 0
+    const double rho = is[0];
+    const bool warm = !std::isnan(heat);
+    // a velocity is u + (v.n - a) tn / s2 and what is spread besides
+    for (int i = 0; i < d; i++) P[i] = (u[i] - a * tn[i] / s2) * one + tn[i] / s2 * two;
+    f[0] = 0;
+    if (!warm) for (int i = 0; i < d; i++) P[i] *= 2;
+    else for (int i = 0; i < d; i++) P[i] += n_[i] * one * std::sqrt(0.5 * M_PI * heat);
+    for (int i = 0; i < d; i++) f[1 + i] = rho * P[i];
+    for (int i = 0; i < d; i++)
+        for (int j = i; j < d; j++)
+        {
+            double sum = v[i] * P[j] + v[j] * P[i];
+            if (warm)
+            {
+                const double A = u[i] - a * tn[i] / s2, B = u[j] - a * tn[j] / s2, p = tn[i] / s2, q = tn[j] / s2;
+                sum += (A * B + T(i, j) - tn[i] * tn[j] / s2) * one + (A * q + B * p) * two + p * q * three - one * heat * ((i == j) + n_[i] * n_[j]);
+            }
+            f[1 + d + at(d, i, j)] = rho * sum;
+        }
+    if (inner) f[V - 1] = warm ? rho * one * (is[V - 1] - heat) : 0;
+}
+/* Out of the cells beside what is solid, and through the sides that are open. As much comes in there as goes out, where it is to be the same: `same` tells of what has to be made even. */
+void give_walls(double time, std::vector<double>& out)
+{
+    const int V = state.values;
+    out.assign(N * V, 0.0);
+    std::vector<std::array<double, 2>> through(crew.size, {0, 0});      // at sides that are to let in as much as they let out: out, in
+    const auto one = [&](long k, const Wall& w, double* f, bool& same)
+    {
+        double a[MOST_VALUES], b[MOST_VALUES];
+        at_edge(k, w.at, a);
+        Vector v_ = {0, 0, 0};
+        std::copy(a, a + V, b);
+        double in = 0;
+        if (w.body >= 0)
+        {
+            v_ = surface(bodies[w.body], {site[k][0] + w.at[0], site[k][1] + w.at[1], site[k][2] + w.at[2]});
+            if (const double heat = bodies[w.body].heat; !std::isnan(heat)) { for (int e = 0; e < pairs_(); e++) b[1 + d + e] = e < d ? heat : 0; if (inner) b[V - 1] = heat; }
+        }
+        for (int e = 0; e < d; e++) b[1 + e] = 2 * v_[e] - a[1 + e], in += v_[e] * w.n[e];
+        for (int e = 0; e < state.ladder.fields; e++) if (state.ladder.directions[e].size() == 3) b[1 + e] = -a[1 + e];
+        bool passes = false;
+        same = false;
+        if (w.body < 0)                     // a side of the box, and what is beyond it
+        {
+            const int axis = std::abs(w.n[0]) > 0.5 ? 0 : d == 2 || std::abs(w.n[1]) > 0.5 ? 1 : 2, other = axis == 0 ? 1 : 0;
+            const double along_ = wrapped(site[k][other] + w.at[other]);
+            for (const Door& door : sides[axis][w.n[axis] > 0].doors)
+                if (along_ >= door.from && along_ <= door.to)
+                {
+                    passes = true, same = door.same;
+                    std::fill(b, b + V, 0.0), b[0] = door.rho;
+                    for (int e = 0; e < d; e++) b[1 + e] = door.v[e], b[1 + d + e] = door.heat;
+                    if (inner) b[V - 1] = door.heat;
+                    break;
+                }
+        }
+        flux(a, b, w.n.data(), in, 1, f);
+        const double by = time * w.long_ / amount;
+        if (!passes) thrown_back(a, w.n.data(), v_, w.body >= 0 ? bodies[w.body].heat : std::nan(""), f);
+        for (int v = 0; v < V; v++) f[v] *= by;
+    };
+    each(N, [&](long k, int thread)
+    {
+        double f[MOST_VALUES];
+        bool same;
         for (const Wall& w : walled[k])
         {
-            at_edge(k, w.at, a);
-            Vector v_ = {0, 0, 0};
-            std::copy(a, a + V, b);
-            double in = 0;
-            if (w.body >= 0)
-            {
-                v_ = surface(bodies[w.body], {site[k][0] + w.at[0], site[k][1] + w.at[1], site[k][2] + w.at[2]});
-                if (const double heat = bodies[w.body].heat; !std::isnan(heat)) { for (int e = 0; e < pairs_(); e++) b[1 + d + e] = e < d ? heat : 0; if (inner) b[V - 1] = heat; }
-            }
-            for (int e = 0; e < d; e++) b[1 + e] = 2 * v_[e] - a[1 + e], in += v_[e] * w.n[e];
-            for (int e = 0; e < state.ladder.fields; e++) if (state.ladder.directions[e].size() == 3) b[1 + e] = -a[1 + e];
-            bool passes = false;
-            if (w.body < 0)                     // a side of the box, and what is beyond it
-            {
-                const int axis = std::abs(w.n[0]) > 0.5 ? 0 : d == 2 || std::abs(w.n[1]) > 0.5 ? 1 : 2, other = axis == 0 ? 1 : 0;
-                const double along_ = wrapped(site[k][other] + w.at[other]);
-                for (const Door& door : sides[axis][w.n[axis] > 0].doors)
-                    if (along_ >= door.from && along_ <= door.to)
-                    {
-                        passes = true;
-                        std::fill(b, b + V, 0.0), b[0] = door.same ? a[0] : door.rho;
-                        for (int e = 0; e < d; e++) b[1 + e] = door.v[e], b[1 + d + e] = door.heat;
-                        if (inner) b[V - 1] = door.heat;
-                        break;
-                    }
-            }
-            flux(a, b, w.n.data(), in, 1, f);
-            const double by = time * w.long_ / amount;
-            if (!passes) f[0] = 0;
-            for (int v = 0; v < V; v++) sum[v] += by * f[v];
-            if (took && w.body >= 0) for (int e = 0; e < d; e++) (*took)[thread][e] += 0.5 * amount * by * f[1 + e];
+            one(k, w, f, same);
+            double* const sum = out.data() + k * V;
+            for (int v = 0; v < V; v++) sum[v] += f[v];
+            if (same) through[thread][f[0] < 0] += std::abs(f[0]);
+            if (w.body >= 0) for (int e = 0; e < d; e++) pushed[thread][e] += 0.5 * amount * f[1 + e];
+        }
+    });
+    double goes = 0, comes = 0;
+    for (const auto& t : through) goes += t[0], comes += t[1];
+    if (!(goes + comes > 0)) return;
+    // what comes in is of the gas outside: more or less of that
+    const double more_ = goes - comes;
+    double room_ = 0;
+    std::vector<std::array<double, 2>> sums_(crew.size, {0, 0});
+    each(N, [&](long k, int thread) { double f[MOST_VALUES]; bool same; for (const Wall& w : walled[k]) { one(k, w, f, same); if (same && f[0] < 0) sums_[thread][0] += w.long_; if (same) sums_[thread][1] += w.long_; } });
+    double entry = 0;
+    for (const auto& t : sums_) entry += t[0], room_ += t[1];
+    each(N, [&](long k)
+    {
+        double f[MOST_VALUES], b[MOST_VALUES] = {}, kept_[MOST_VALUES];
+        bool same;
+        for (const Wall& w : walled[k])
+        {
+            one(k, w, f, same);
+            if (!same || (entry > 0 && !(f[0] < 0))) continue;
+            const int axis = std::abs(w.n[0]) > 0.5 ? 0 : d == 2 || std::abs(w.n[1]) > 0.5 ? 1 : 2, other = axis == 0 ? 1 : 0;
+            const double along_ = wrapped(site[k][other] + w.at[other]), share_ = more_ * w.long_ / (entry > 0 ? entry : room_);
+            for (const Door& door : sides[axis][w.n[axis] > 0].doors)
+                if (along_ >= door.from && along_ <= door.to)
+                {
+                    b[0] = 1;
+                    for (int e = 0; e < d; e++) b[1 + e] = door.v[e], b[1 + d + e] = door.heat;
+                    if (inner) b[V - 1] = door.heat;
+                    break;
+                }
+            state.keep(b, kept_, 1);
+            for (int v = 0; v < V; v++) out[k * V + v] -= share_ * kept_[v];
         }
     });
 }
 int pairs_() const { return d * (d + 1) / 2; }
 
-/* Where a step would leave something that no velocities have, it is gone in halves, and as smooth as it can be. */
+/* Where a step would leave something that no velocities have, it is gone in halves, and as smooth as it can be. Where a wall comes over a cell that one has no edge left to give anything over:
+in such a step what has flown is dealt out anew (plane.inl, space.inl). */
 void go_across(double time, int deep_ = 0)
 {
     const std::vector<Cell> cells_ = cells;
@@ -308,22 +551,29 @@ void go_across(double time, int deep_ = 0)
     const Matrix metric_ = metric;
     plain_ = deep_ > 0;
     if (try_across(time)) return;
-    if (deep_ == 8) throw std::runtime_error("the fluid is too hot for its cells");
     cells = cells_, load = load_, beyond = beyond_, lift = lift_, site = site_, leans = leans_, ups = ups_, pushed = pushed_, longs = longs_, metric = metric_, stale = true;
     for (std::size_t b = 0; b < bodies.size(); b++) bodies[b].now = bodies_[b].now, bodies[b].v = bodies_[b].v, bodies[b].angle = bodies_[b].angle;
+    if (deep_ == 3 || std::any_of(bodies.begin(), bodies.end(), [](const Body& b) { return b.spin != 0 || b.v[0] != 0 || b.v[1] != 0 || b.v[2] != 0; }))
+    {
+        nets = plain_ = false;
+        if (d == 2) go_plane(time), load.assign(N, 1.0);
+        else go_space(time);
+        nets = true, strung = false, aimed.assign(N, 0.0), again_++;
+        return;
+    }
     for (int half = 0; half < 2; half++) go_across(0.5 * time, deep_ + 1);
     plain_ = false;
 }
 /* Where the fluid goes through the box the parts stay in it, and it goes through them. */
 bool stands() const { return ends[0] || ends[1] || ends[2]; }
 bool plain_ = false;
+long again_ = 0;                                // how many steps were dealt out anew
 std::vector<Body> light_bodies() const { std::vector<Body> all; for (const Body& b : bodies) { Body one; one.about = b.about, one.now = b.now, one.v = b.v, one.angle = b.angle; all.push_back(one); } return all; }
 
 bool try_across(double time)
 {
     const int V = state.values, more_ = thirds();
-    if (stale) divide(true), stale = false, edge_plane();
-    if (static_cast<long>(across.size()) != N * MOST_BESIDE) edge_plane();
+    if (stale || !strung) divide_all(), edge_all(), net_up();
     if (static_cast<long>(load.size()) != N) load.assign(N, 1.0);
     beyond.resize(N * more_), kept.resize(N * V);
     each(N, [&](long k)
@@ -348,35 +598,31 @@ bool try_across(double time)
     });
     read_all(kept, room);
     std::vector<std::array<double, 3>> warmer(N);
-    each(N, [&](long k) { warmer[k] = {0, 0, 0}; for (int a = 0; a < d; a++) for (int e = 0; e < d; e++) warmer[k][e] += slopes_[(k * V + 1 + d + a) * d + e] / d; });
+    each(N, [&](long k) { warmer[k] = {0, 0, 0}; for (int a = 0; a < d; a++) for (int e = 0; e < d; e++) warmer[k][e] += slopes_[(k * d + e) * V + 1 + d + a] / d; });
     // where the parts go: with the fluid, and a little to their middles
     Lay was{site, leans, lift, metric}, next;
-    if (!plain_) lean(warmer);
+    const bool leans_ = !plain_ && turned++ % 2 == 0;       // how they lie follows slowly: every other step
+    if (leans_) lean(warmer);
     each(N, [&](long k) { for (int a = 0; a < d; a++) site[k][a] += (stands() ? 0 : time * cells[k].u[a]) + (plain_ ? 0 : FOLLOW) * middle_[k][a]; });
-    if (!plain_) lift_with();
+    if (leans_) lift_with();
     next = {site, leans, lift, metric};
     site = was.site;
-    weigh.resize(N * MOST_BESIDE);
-    std::vector<double> off_(N), steep(N * MOST_BESIDE), way(N * MOST_BESIDE), z(N, 0.0);
-    each(N, [&](long k) { for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) if (across[s].twin >= 0 && beside[s].which > k) way[s] = gone(next, k, beside[s].which, across[s].at, steep[s]); });
-    for (int turn_ = 0; turn_ < 1; turn_++)
+    const long all_ = static_cast<long>(lines.size());
+    std::vector<double> off_(N), steep(all_), way(all_), z(N, 0.0), walls_;
+    const auto ways = [&](const Lay& lay, double sign) { way.resize(lines.size()), steep.resize(lines.size()); each(N, [&](long k) { for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) if (const int e = line_of[s]; e > 0) way[e - 1] = sign * gone(lay, k, lines[e - 1].j, across[s].at, steep[e - 1]); }); };
+    ways(next, 1);
+    give(time, way), give_walls(time, first_);
+    if (static_cast<long>(aimed.size()) != N) aimed.assign(N, 0.0);
+    each(N, [&](long k) { off_[k] = first_[k * V] - load[k] - aimed[k]; for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) if (const int e = line_of[s]) off_[k] += (e > 0 ? 1 : -1) * over_[static_cast<long>(std::abs(e) - 1) * V]; });
+    level_lines(off_, z, 1e-6, [&](long e) { return mean_[e * V] / (2 * steep[e]); });
+    each(static_cast<long>(lines.size()), [&](long e)
     {
-        give(time, [&](long, long s) { return way[s]; }, first_, nullptr);
-        each(N, [&](long k)
-        {
-            for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++)
-            {
-                if (across[s].twin < 0) { weigh[s] = 0; continue; }
-                const long j = beside[s].which;
-                weigh[s] = 0.5 * (prime[k * V] + prime[j * V]) * across[std::min<long>(s, across[s].twin)].long_ / (2 * steep[j > k ? s : across[s].twin] * amount);
-            }
-        });
-        each(N, [&](long k) { off_[k] = first_[k * V] - load[k]; });
-        level(off_, z);
-        each(N, [&](long k) { for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) if (across[s].twin >= 0 && beside[s].which > k) way[s] += (z[k] - z[beside[s].which]) / (2 * steep[s]); });
-    }
+        const double more__ = (z[lines[e].k] - z[lines[e].j]) / (2 * steep[e]);
+        way[e] += more__;
+        for (int v = 0; v < V; v++) over_[e * V + v] -= more__ * mean_[e * V + v];
+    });
+    gather_edges(first_);
     each(N, [&](long k) { next.lift[k] += z[k]; });
-    give(time, [&](long, long s) { return way[s]; }, first_, &pushed);
     std::vector<double> swept(N), had = room;
     sweep(time, way, swept);
     turn(time);
@@ -385,25 +631,24 @@ bool try_across(double time)
     std::vector<double> wanted(N);
     each(N, [&](long k) { wanted[k] = had[k] + swept[k]; });
     make_room(wanted);
+    for (long k = 0; k < N; k++) if (!(room[k] > 0.25 * wanted[k]) || !besides[k]) return false;
+    net_up();
     second_.resize(N * V);
     each(N * V, [&](long q) { second_[q] = kept[q] - first_[q]; });
     // what an edge has swept is what one part is larger and the other smaller for: with that to the last digit what is even stays so
     each(N, [&](long k) { had[k] += swept[k], off_[k] = 2 * (room[k] - had[k]) + swept[k]; if (!(had[k] > 0.2 * room[k])) had[k] = room[k]; });
-    each(N, [&](long k) { for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) if (across[s].twin >= 0 && beside[s].which > k) way[s] = -gone(was, k, beside[s].which, across[s].at, steep[s]); });
+    ways(was, -1);
     sweep(time, way, swept);
-    each(N, [&](long k)
-    {
-        off_[k] -= swept[k];
-        for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) weigh[s] = across[s].twin >= 0 ? across[std::min<long>(s, across[s].twin)].long_ / even : 0;
-    });
-    level(off_, z);
-    each(N, [&](long k) { for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) if (across[s].twin >= 0 && beside[s].which > k) way[s] += (z[k] - z[beside[s].which]) / even; });
+    each(N, [&](long k) { off_[k] -= swept[k]; });
+    level_lines(off_, z, 1e-9, [&](long e) { return lines[e].long_ / even; });
+    each(static_cast<long>(lines.size()), [&](long e) { way[e] += (z[lines[e].k] - z[lines[e].j]) / even; });
     read_all(second_, had);
-    give(time, [&](long, long s) { return way[s]; }, second_, &pushed);
+    give(time, way), give_walls(time, second_), gather_edges(second_);
     each(N * V, [&](long q) { kept[q] -= 0.5 * (first_[q] + second_[q]); });
     return settle_across();
 }
 std::vector<double> weigh;
+std::vector<double> aimed;                      // so much a cell got too much in the steps before, for how its edges went otherwise than straight: this time it is given less for that
 
 /* The lifts for the room that every part is to have: about that, by Newton, no farther than every one keeps some. */
 void make_room(const std::vector<double>& wanted)
@@ -414,7 +659,8 @@ void make_room(const std::vector<double>& wanted)
     trust = std::min(1.0, trust + 0.01);
     for (int turn_ = 0;; turn_++)
     {
-        divide(true);
+        if (d == 2) divide(true);
+        else divide_space(true);
         double most = 0, square = 0, least = 1e300;
         for (long k = 0; k < N; k++) { const double e = (room[k] - wanted[k]) / wanted[k]; most = std::max(most, std::abs(e)), square += e * e, least = std::min(least, 1 + e); }
         if (fits && (most < CLOSE || turn_ > 40)) break;
@@ -448,16 +694,33 @@ void make_room(const std::vector<double>& wanted)
         {
             off[k] = wanted[k] - room[k];
             for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) weigh[s] = beside[s].long_ / (2 * std::max(std::hypot(beside[s].x, beside[s].y, beside[s].z), 1e-6 * even));
-            held_[k] = room[k] < 0.1 * wanted[k] ? 2.0 : 0.0;
+            held_[k] = room[k] < 0.1 * wanted[k] ? 2 * std::pow(even, d - 2) : 0.0;
         });
         level(off, way_);
         held_.clear();
         each(N, [&](long k) { lift[k] += way_[k]; });
     }
-    edge_plane();
+    edge_all();
 }
-static constexpr double CLOSE = 2e-3;
+static constexpr double CLOSE = 1e-3;
 std::vector<double> held_;                      // what hardly has an edge to be moved by goes so far and no farther
+
+/* So long that what a wall gives a cell beside it does not turn what it has round. */
+double beside_walls()
+{
+    if (!nets || bodies.empty() || static_cast<long>(walled.size()) != N || stale) return 1e300;
+    std::vector<double> most(crew.size, 0.0);
+    each(N, [&](long k, int thread)
+    {
+        if (walled[k].empty()) return;
+        double wide = 0, heat = 0;
+        for (const Wall& w : walled[k]) wide += w.long_;
+        for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) wide += 0.5 * across[s].long_;
+        for (int a = 0; a < d; a++) heat += cells[k].T[a * 4] / d;
+        most[thread] = std::max(most[thread], wide * state.farthest() * std::sqrt(std::max(heat, 0.0)) / std::max(room[k], 0.4 * std::pow(even, d)));
+    });
+    return 1.1 / std::max(*std::max_element(most.begin(), most.end()), 1e-300);
+}
 
 /* So much larger the parts get when their edges go `way` and the walls as they go. */
 void sweep(double time, const std::vector<double>& way, std::vector<double>& out)
@@ -465,20 +728,31 @@ void sweep(double time, const std::vector<double>& way, std::vector<double>& out
     each(N, [&](long k)
     {
         double sum = 0;
-        for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++)
-            if (across[s].twin >= 0) { const bool mine = beside[s].which > k; const long t = mine ? s : across[s].twin; sum += (mine ? 1 : -1) * across[std::min<long>(s, across[s].twin)].long_ * way[t]; }
+        for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) if (const int e = line_of[s]) sum += (e > 0 ? 1 : -1) * lines[std::abs(e) - 1].long_ * way[std::abs(e) - 1];
         for (const Wall& w : walled[k])
             if (w.body >= 0) { const Vector v_ = surface(bodies[w.body], {site[k][0] + w.at[0], site[k][1] + w.at[1], site[k][2] + w.at[2]}); for (int e = 0; e < d; e++) sum += time * w.long_ * v_[e] * w.n[e]; }
         out[k] = sum;
     });
 }
 
+/* The same over the list of the edges, weight(e) of each. */
+template <typename F>
+void level_lines(const std::vector<double>& wanted, std::vector<double>& z, double close, F&& weight_)
+{
+    const Lightly alone(*this);
+    knit([&](long s) { const int e = line_of[s]; return e ? weight_(std::abs(e) - 1) : 0.0; });
+    solve(wanted, z, close);
+}
 /* z, so that sum over the edges of weigh (z_k - z_j) is `wanted`, but for its mean. */
 void level(const std::vector<double>& wanted, std::vector<double>& z)
 {
     const Lightly alone(*this);
-    std::vector<double> off(N), at_(N), to(N), Hto(N), one(N);
     knit([&](long s) { return weigh[s]; });
+    solve(wanted, z, 1e-6);
+}
+void solve(const std::vector<double>& wanted, std::vector<double>& z, double close)
+{
+    std::vector<double> off(N), at_(N), to(N), Hto(N), one(N);
     const double over = summed([&](long k) { return wanted[k]; }) / N;
     each(N, [&](long k)
     {
@@ -487,7 +761,7 @@ void level(const std::vector<double>& wanted, std::vector<double>& z)
         off[k] = wanted[k] - over, z[k] = 0, one[k] = one[k] > 1e-12 ? 1 / one[k] : 0, to[k] = at_[k] = one[k] * off[k];
     });
     double rz = product(off, at_);
-    const double enough = 1e-10 * rz + 1e-26 * N;
+    const double enough = std::max(close * rz, 1e-26 * N);
     for (int turn_ = 0; turn_ < 300 && rz > enough; turn_++)
     {
         const double curve = summed([&](long k) { double sum = held_.empty() ? 0 : held_[k] * to[k]; for (int s = net.from[k]; s < net.from[k + 1]; s++) sum += net.w[s] * (to[k] - to[net.who[s]]); Hto[k] = sum; return sum * to[k]; });
@@ -513,30 +787,27 @@ bool settle_across()
         if (!(is[0] > 0) || !(is[1 + d] > 0) || !(least_of(d, is + 1 + d) > 0) || (inner && !(is[V - 1] > 0))) bad[thread] = 1;
     });
     if (std::find(bad.begin(), bad.end(), 1) != bad.end()) return false;
-    read_all(kept, room);
+    read_all(kept, room, 1, 1 + d);
     each(N, [&](long k)
     {
         Cell& c = cells[k];
         double is[MOST_VALUES];
         state.read(kept.data() + k * V, is);
         load[k] = is[0];
-        Integrals m;
-        m.add(part[k]);
-        for (const Polygon& p : more[k]) m.add(p);
         for (int a = 0; a < d; a++) c.x[a] = site[k][a] + middle_[k][a], c.u[a] = is[1 + a];
-        if (m.one > 0) { const double x = m.x / m.one, y = m.y / m.one; c.S = {m.xx / m.one - x * x, m.xy / m.one - x * y, 0, m.xy / m.one - x * y, m.yy / m.one - y * y, 0, 0, 0, 0}; }
+        c.S = lies[k];
         Matrix T{};
         for (int a = 0; a < d; a++)
             for (int b = 0; b < d; b++)
             {
                 T[a * 3 + b] = is[1 + d + at(d, std::min(a, b), std::max(a, b))], c.C[a * 3 + b] = 0;
-                for (int e = 0; e < d; e++) c.C[a * 3 + b] += c.S[a * 3 + e] * slopes_[(k * V + 1 + b) * d + e];
+                for (int e = 0; e < d; e++) c.C[a * 3 + b] += c.S[a * 3 + e] * slopes_[(k * d + e) * V + 1 + b];
             }
         tell_apart(c, T);
         for (int e = 0; e < more_; e++) beyond[k * more_ + e] = is[1 + state.ladder.first[3] + e];
         if (inner) c.within = is[V - 1];
         inside(c.x);
     });
-    for (long k = 0; k < N; k++) uneven = std::max(uneven, std::abs(load[k] - 1));
+    for (long k = 0; k < N; k++) uneven = std::max(uneven, std::abs(load[k] - 1)), aimed[k] = plain_ ? 0 : std::clamp(aimed[k] + 0.7 * (load[k] - 1), -0.02, 0.02);
     return true;
 }

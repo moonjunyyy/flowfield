@@ -169,6 +169,8 @@ void divide_space(bool exact)
 {
     constexpr int MANY = 1500, KNOWN = 160;
     const double wide = std::min(5 * even, 0.499 * SIDE);
+    bool near_ = nets && exact && !stale && static_cast<long>(besides.size()) == N;     // as divide_near of plane.inl
+    if (near_) ring.resize(N * MOST_BESIDE), ring_few = besides, each(N, [&](long k) { for (int s = 0; s < besides[k]; s++) ring[k * MOST_BESIDE + s] = beside[k * MOST_BESIDE + s].which; });
     besides.resize(N), beside.resize(N * MOST_BESIDE);
     if (exact) pools.resize(2 * crew.size + 1);
     sort(site, 1.25 * even);
@@ -193,9 +195,29 @@ void divide_space(bool exact)
             double ways[KNOWN][3], offs[KNOWN], far = p.farthest();
             for (int a = 0; a < 3; a++) c[a] = std::min(static_cast<int>(wrapped(site[k][a]) / SIDE * along), along - 1);
             const auto round = [&](int e) { return static_cast<long>((e % along + along) % along); };
-            for (int ring = 0; ring < 8 && p.corners; ring++)
+            for (int ring_ = 0; ring_ < 8 && p.corners; ring_++)
             {
                 int count = 0;
+                const auto one_ = [&](int j)
+                {
+                    One& o = some[count];
+                    o.which = j, o.nearness = -lift[j];
+                    for (int x = 0; x < 3; x++) o.r[x] = apart(x, site[j][x] - site[k][x]), o.nearness += 2 * o.r[x] * leans[j][x];
+                    o.nearness += squared(o.r);
+                    count++;
+                };
+                const int ring = near_ ? -1 : ring_;
+                if (near_)
+                {
+                    static thread_local std::vector<long> mark;
+                    static thread_local long stamp = 0;
+                    if (static_cast<long>(mark.size()) < N) mark.assign(N, 0);
+                    stamp++;
+                    const auto by = [&](int j) { if (j != k && mark[j] != stamp && count < MANY) mark[j] = stamp, one_(j); };
+                    const int* const mine_ = this->ring.data() + k * MOST_BESIDE;
+                    for (int s = 0; s < ring_few[k]; s++) by(mine_[s]);
+                    for (int s = 0; s < ring_few[k]; s++) for (int t = 0; t < ring_few[mine_[s]]; t++) by(this->ring[static_cast<long>(mine_[s]) * MOST_BESIDE + t]);
+                }
                 for (int a = -ring; a <= ring; a++)
                     for (int b = -ring; b <= ring; b++)
                         for (int e = -ring; e <= ring; e += std::max(std::abs(a), std::abs(b)) == ring || ring == 0 ? 1 : 2 * ring)
@@ -206,11 +228,7 @@ void divide_space(bool exact)
                             {
                                 const int j = order[s];
                                 if (j == k) continue;
-                                One& o = some[count];
-                                o.which = j, o.nearness = -lift[j];
-                                for (int x = 0; x < 3; x++) o.r[x] = apart(x, site[j][x] - site[k][x]), o.nearness += 2 * o.r[x] * leans[j][x];
-                                o.nearness += squared(o.r);
-                                count++;
+                                one_(j);
                             }
                         }
                 std::sort(some.begin(), some.begin() + count, [](const One& a, const One& b) { return a.nearness < b.nearness; });
@@ -223,7 +241,7 @@ void divide_space(bool exact)
                     if (off > 0 && off * off > far * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2])) continue;
                     if (p.cut(w, off, known)) names[known] = o.which, std::copy(w, w + 3, ways[known]), offs[known] = off, known++, far = p.farthest();
                 }
-                if (ring && ring * bin_wide > std::sqrt(far) + reach) break;
+                if (near_ || (ring && ring * bin_wide > std::sqrt(far) + reach)) break;
             }
             whole[thread] += p.volume(), farthest[thread] = std::max(farthest[thread], std::sqrt(far));
             int few = 0, slot[KNOWN];
@@ -262,6 +280,7 @@ void divide_space(bool exact)
         double box_ = 1;
         for (int a = 0; a < 3; a++) box_ *= !ends[a] ? SIDE : (sides[a][1].open ? sides[a][1].at : SIDE) - (sides[a][0].open ? sides[a][0].at : 0.0);
         fits = all_ / box_ - 1 < 1e-9;                  // where one that is beside is not seen a part is too large; one may be cut off within something solid
+        if (near_ && !fits) { near_ = false; continue; }
         if (fits || !exact || again == 5) break;      // else some that are beside each other were not seen
         reach = std::min(1.6 * reach, 9 * even);
     }

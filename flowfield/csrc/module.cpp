@@ -440,14 +440,14 @@ Cells_new
 (PyTypeObject *type, PyObject *args, PyObject *)
 {
     Law law;
-    int bath, cut, newton, inner, threads, single = 0;
+    int bath, cut, newton, inner, threads, single = 0, dealt = 0;
     const char* device = "cpu";
-    if (!PyArg_ParseTuple(args, "iiidddddpppii|sp", &law.dimensions, &law.grid, &law.order, &law.tau, &law.heat, &law.power, &law.reach, &law.close, &bath, &cut, &newton,
-                          &inner, &threads, &device, &single)) return NULL;
+    if (!PyArg_ParseTuple(args, "iiidddddpppii|spp", &law.dimensions, &law.grid, &law.order, &law.tau, &law.heat, &law.power, &law.reach, &law.close, &bath, &cut, &newton,
+                          &inner, &threads, &device, &single, &dealt)) return NULL;
     law.bath = bath, law.cut = cut, law.newton = newton;
     return guarded([&]
     {
-        auto gas = std::make_unique<Cells>(law, inner, threads, device, single);
+        auto gas = std::make_unique<Cells>(law, inner, threads, device, single, dealt);
         auto* self = reinterpret_cast<CellsObject*>(type->tp_alloc(type, 0));
         if (!self) throw PythonError();
         self->busy = new std::mutex, self->gas = gas.release();

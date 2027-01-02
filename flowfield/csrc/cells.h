@@ -11,20 +11,18 @@ The gas without a grid, and without a pressure. It is a number of cells, and eve
     middle x, u        variance  | S   C     |      S: how it lies;  C / S: how its velocity changes across it;
                                  | C^T Theta |      Theta: how its velocities are spread. That is its heat, and nothing else is.
 
-A step is three things.
+They lie beside each other over edges, in space over faces: a net. A step is on that net (across.inl). The parts go with the fluid, and of all ways for the edges between them to go it is the one by which
+as much comes into every cell as goes out: one equation on the net. What of the velocities of two cells goes over the edge between them all the same, either way, they give each other, of each moment
 
-  They fly. What a cell has lies in its part of the room, an even polygon or body with flat faces (plane.inl, space.inl), and goes straight on with each of a few velocities that
-  have its mean and its variance: polygons stay polygons.
+    rho < (v.n - w) v_I > ,        w: how fast the edge goes along its normal n,
 
-  A wall throws back what has flown into it, the way that it came: as much of each velocity goes in as the opposite one has left, so what is still stays still. What a wall takes by
-  the turning is the force on it. An open side lets out what flies out, and lets in what flies in from outside, where the same goes on without end.
+so what is kept is kept by itself. Of the momentum that is rho Theta.n: it is what presses, and there is no term for it. A wall turns round what runs into it, the way that it came, so what is still stays still;
+what it takes by that is the force on it. An open side lets out what goes out, and lets in what comes from outside, where the same goes on without end.
 
-  What there is then is dealt out anew in parts of the same amount m, and of all ways to do that it is the one that loses the least of where it is and of how fast it is
-  (common.inl). A cell then is the mean and the variance of what it has got:
+With `order` 3 or 4 a cell has the cumulants after the variance too, and more moments go over the edges.
 
-      u_k = mean of v,    Theta_k = mean of (v - u_k)(v - u_k)^T .
-
-  Pieces of unlike velocities in one cell are heat. That every one has to have its amount, no more and no less, is what presses. There is no term for it.
+`dealt`: the way before that, of order 2. The cells fly, each as a few polygons or bodies that stay such, a wall throws back what has flown into it, and what there is then is cut up and dealt out anew in parts of
+the same amount: of all ways to do that by the one that loses the least of where it is and of how fast it is (common.inl, plane.inl, space.inl). That is done too in a step in which a wall comes over a cell.
 
 The numbers of a lattice (`law.grid` places a side) are only how it begins and how it is looked at.
 */
@@ -38,7 +36,7 @@ struct CellsMeasure : Measure
 class Cells
 {
 public:
-    Cells(const Law& law, int inner, int threads, const std::string& device = "cpu", bool single = false);      // device: "opencl", "cuda": the gas is dealt out on a card (cells_card.h)
+    Cells(const Law& law, int inner, int threads, const std::string& device = "cpu", bool single = false, bool dealt = false);      // device: "opencl", "cuda": the gas is dealt out on a card (cells_card.h)
     ~Cells();
     // solid: [bodies][grid * fine]..: 1 where each is, or null; the places of a body are those at its pose at the beginning
     void walls(const double* solid, int bodies, int fine);

@@ -131,9 +131,96 @@ void carve(const Polygon& p, const Vector& from, F&& free, G&& solid) const
     for (int e = 0; e < count; e++) free(list[e]);
 }
 
+/* The part of a cell, p, with the edges of what was cut from it named by what is beside it: what of it is before what is solid, and how long its edges are there. */
+struct Cut_ { int which; double x, y, off; };
+bool finish_part(long k, Polygon& p, const Cut_* cuts)
+{
+    int few = 0, slot[400];
+    Beside* const mine = beside.data() + k * MOST_BESIDE;
+    for (int i = 0; i < p.count; i++)
+    {
+        if (p.of[i] < 0) continue;
+        int s = 0;
+        while (s < few && slot[s] != p.of[i]) s++;
+        if (s == few)
+        {
+            if (few == MOST_BESIDE) return false;
+            const Cut_& c = cuts[p.of[i]];
+            slot[few] = p.of[i], mine[few++] = {c.which, c.x, c.y, 0, 0, c.off};
+        }
+        p.of[i] = s;
+    }
+    besides[k] = few, part[k].count = 0, more[k].clear();
+    double area = 0;
+    const auto take_ = [&](const Polygon& q)
+    {
+        const double one = q.area();
+        if (!(one > 1e-9 * even * even)) return;
+        area += one;
+        for (int i = 0; i < q.count; i++)
+        {
+            if (q.of[i] < 0) continue;
+            const int j = i + 1 < q.count ? i + 1 : 0;
+            mine[q.of[i]].long_ += std::hypot(q.x[j] - q.x[i], q.y[j] - q.y[i]);
+        }
+        if (!part[k].count) part[k] = q;
+        else more[k].push_back(q);
+    };
+    if (p.count) { if (bodies.empty()) take_(p); else carve(p, site[k], take_, [](auto&&...) {}); }
+    room[k] = std::max(area, 1e-2 * even * even);
+    return true;
+}
+/* The same as divide(true), where the parts have not gone far: one is beside those that it was beside, or beside one of those. Each is then no smaller than it is, so where all of
+them together are as large as the box they are right; false: they are not, and nothing is to be taken from it. */
+std::vector<int> ring, ring_few;
+bool divide_near()
+{
+    ring.resize(N * MOST_BESIDE), ring_few = besides;
+    each(N, [&](long k) { for (int s = 0; s < besides[k]; s++) ring[k * MOST_BESIDE + s] = beside[k * MOST_BESIDE + s].which; });
+    const double box = std::min(7 * even, 0.499 * SIDE);
+    std::vector<double> whole(crew.size, 0.0), farthest(crew.size, 0.0);
+    std::vector<char> lost(crew.size, 0);
+    std::vector<std::vector<int>> seen(crew.size);
+    runs(N, [&](long from, long to, int thread)
+    {
+        std::vector<int>& mark = seen[thread];
+        mark.assign(N, -1);
+        Cut_ cuts[400];
+        for (long k = from; k < to && !lost[thread]; k++)
+        {
+            Polygon p = Polygon::square(box, -1);
+            crop(p, site[k]);
+            int known = 0;
+            const auto by = [&](int j)
+            {
+                if (mark[j] == k || j == k || known == 400) return;
+                mark[j] = static_cast<int>(k);
+                const double x = apart(0, site[j][0] - site[k][0]), y = apart(1, site[j][1] - site[k][1]);
+                const double off = 0.5 * (far_(x, y) + 2 * (x * leans[j][0] + y * leans[j][1]) - lift[j] + lift[k]);
+                const double wx = metric[0] * x + metric[1] * y + leans[j][0] - leans[k][0], wy = metric[1] * x + metric[4] * y + leans[j][1] - leans[k][1];
+                if (p.cut(wx, wy, off, known)) cuts[known++] = {j, wx, wy, off};
+            };
+            const int* const near_ = ring.data() + k * MOST_BESIDE;
+            for (int s = 0; s < ring_few[k]; s++) by(near_[s]);
+            for (int s = 0; s < ring_few[k]; s++) for (int t = 0; t < ring_few[near_[s]]; t++) by(ring[static_cast<long>(near_[s]) * MOST_BESIDE + t]);
+            if (!p.count) { lost[thread] = 1; break; }
+            whole[thread] += p.area();
+            for (int i = 0; i < p.count; i++) farthest[thread] = std::max(farthest[thread], std::hypot(p.x[i], p.y[i]));
+            if (!finish_part(k, p, cuts)) lost[thread] = 1;
+        }
+    });
+    double box_ = 1;
+    for (int a = 0; a < 2; a++) box_ *= !ends[a] ? SIDE : (sides[a][1].open ? sides[a][1].at : SIDE) - (sides[a][0].open ? sides[a][0].at : 0.0);
+    const double all_ = std::accumulate(whole.begin(), whole.end(), 0.0);
+    if (std::find(lost.begin(), lost.end(), 1) != lost.end() || !(all_ / box_ - 1 < 1e-9)) return false;
+    extent = std::min(*std::max_element(farthest.begin(), farthest.end()), 7 * even), fits = true;
+    return true;
+}
+
 /* Who is beside whom, about `site` with `lift`, as if nothing solid were there; exact: the parts too, which are what of it is before what is solid. */
 void divide(bool exact)
 {
+    if (nets && exact && !stale && static_cast<long>(besides.size()) == N && divide_near()) return;
     constexpr int MANY = 400;
     const double box = std::min(7 * even, 0.499 * SIDE);
     besides.resize(N), beside.resize(N * MOST_BESIDE);
@@ -568,7 +655,7 @@ void go_plane(double time)
             for (int s_ = 0; s_ < few_; s_++) for (int node = 0; node < 4; node++)
             {
                 const Polygon& p = all_[s_];
-                double share_ = 0.25;
+                double share_ = 0.25 * loaded(i);
                 if (few_ > 1) { const Integrals i_(p); share_ *= (i_.one + g[0] * i_.x + g[1] * i_.y) / (m.one / c0); }
                 const double q = angle + 0.25 * M_PI + 0.5 * M_PI * node, n0 = M_SQRT2 * std::cos(q), n1 = M_SQRT2 * std::sin(q), v[2] = {r[0] * n0 + r[1] * n1, r[1] * n0 + r[2] * n1};
                 double A[4], F[4];

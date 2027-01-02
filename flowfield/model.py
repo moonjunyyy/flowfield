@@ -68,7 +68,7 @@ class ProgramSettings:
     grid: int = of(Settings, "grid", group="solve", label=say("Cells along a side", "한 변의 셀 수"))
     equation: str = of(Settings, "equation", group="solve", names=[say("field: velocity and heat tensor", "장: 유속과 열텐서"), "Navier–Stokes"], label=say("Equation", "방정식"))
     gas: bool = of(Settings, "gas", group="medium", label=say("Compressible", "압축성"))
-    by: str = of(Settings, "by", group="solve", names=[say("Gaussian cells", "가우시안 셀"), say("a grid", "격자")], label=say("Solved by", "푸는 방식"))
+    by: str = of(Settings, "by", group="solve", names=[say("Gaussian cells", "가우시안 셀"), say("cells dealt out anew", "스텝마다 다시 나누는 셀"), say("a grid", "격자")], label=say("Solved by", "푸는 방식"))
     lean: bool = of(Settings, "lean", group="solve", more=True, label=say("Cells by the velocity too", "셀을 속도로도 나눔"))
     inner: int = of(Settings, "inner", group="medium", more=True, label=say("Heat within a molecule", "분자 안의 열 방향"))
     order: int = of(Settings, "order", group="solve", label=say("Cut after order", "절단 차수"))

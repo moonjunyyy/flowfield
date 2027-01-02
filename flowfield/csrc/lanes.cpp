@@ -437,8 +437,129 @@ void stairs(const Ladder& ladder, const Moments& moments, int n, bool inner, dou
     }
 }
 
+template <int D, bool HIGH, bool INNER>
+void over(const Ladder& ladder, const Moments& moments, double far, double calm, Edges& e, int count)
+{
+    constexpr int SOME = Edges::SOME, PAIRS = D * (D + 1) / 2;
+    constexpr int at[3][3] = {{0, D == 2 ? 2 : 3, 4}, {D == 2 ? 2 : 3, 1, 5}, {4, 5, 2}};
+    const int F = HIGH ? ladder.fields : D + PAIRS, ALL = 1 + F + INNER;
+    alignas(64) double U[2][Edges::MOST][SOME], G[2][Edges::MOST][SOME], go[2][SOME], fast[2][SOME], rough[SOME];
+    for (int s = 0; s < 2; s++)
+    {
+        double (*const is)[SOME] = e.is[s], (*const by)[SOME] = e.by[s];
+#pragma omp simd
+        for (int q = 0; q < count; q++)         // where there would be nothing left of it, or no variance, it is at the edge what it is in the middle
+        {
+            const double a = is[1 + D][q] + by[1 + D][q], b = is[2 + D][q] + by[2 + D][q], c = is[1 + 2 * D][q] + by[1 + 2 * D][q];
+            double least = a * b - c * c, was = is[1 + D][q] * is[2 + D][q] - is[1 + 2 * D][q] * is[1 + 2 * D][q];
+            if (D == 3)
+            {
+                const double f = is[3 + D][q] + by[3 + D][q], g = is[2 + 2 * D][q] + by[2 + 2 * D][q], h = is[3 + 2 * D][q] + by[3 + 2 * D][q];
+                const double whole = a * (b * f - h * h) - c * (c * f - h * g) + g * (c * h - b * g);
+                const double A = is[1 + D][q], B = is[2 + D][q], C = is[1 + 2 * D][q], E = is[3 + D][q], P = is[2 + 2 * D][q], R = is[3 + 2 * D][q];
+                const double old = A * (B * E - R * R) - C * (C * E - R * P) + P * (C * R - B * P);
+                least = least > 0.02 * was ? whole : -1.0, was = old;
+            }
+            const double inside = INNER ? is[ALL - 1][q] + by[ALL - 1][q] - 0.1 * is[ALL - 1][q] : 1.0;
+            go[s][q] = (is[0][q] + by[0][q] > 0.2 * is[0][q]) & (a > 0) & (least > 0.02 * was) & (inside > 0) ? 1.0 : 0.0;
+        }
+        for (int v = 0; v < ALL; v++)
+#pragma omp simd
+            for (int q = 0; q < count; q++) by[v][q] = is[v][q] + go[s][q] * by[v][q];
+    }
+    // how rough it is there: as much as the two sides do not agree on what is between them
+#pragma omp simd
+    for (int q = 0; q < count; q++)
+    {
+        double most = 0;
+        const double rho = 0.5 * (e.is[0][0][q] + e.is[1][0][q]), heat = 0.5 * (e.is[0][1 + D][q] + e.is[1][1 + D][q]), root = std::sqrt(heat > 0 ? heat : 0.0);
+        for (int v = 0; v <= D; v++)
+        {
+            const double one = std::abs(e.by[0][v][q] - e.by[1][v][q]) / (std::abs(e.is[0][v][q] - e.is[1][v][q]) + 0.05 * (v ? root : rho) + 1e-300);
+            most = one > most ? one : most;
+        }
+        const double part = 2 * most * most / (most * most + 0.25);
+        rough[q] = calm + (1 - calm) * (part < 1 ? part : 1.0);
+    }
+    for (int s = 0; s < 2; s++)
+    {
+        double (*const is)[SOME] = e.by[s], (*const u)[SOME] = U[s], (*const g)[SOME] = G[s], *const along = go[s];
+        alignas(64) double tn[D][SOME];
+#pragma omp simd
+        for (int q = 0; q < count; q++)
+        {
+            double sum = -e.w[q], hot = 0;
+            for (int i = 0; i < D; i++)
+            {
+                double t = 0;
+                for (int j = 0; j < D; j++) t += e.n[j][q] * is[1 + D + at[i][j]][q];
+                tn[i][q] = t, hot += e.n[i][q] * t, sum += e.n[i][q] * is[1 + i][q];
+            }
+            along[q] = sum, fast[s][q] = std::abs(sum) + far * std::sqrt(hot > 0 ? hot : 0.0);
+            u[0][q] = is[0][q], g[0][q] = is[0][q] * sum;
+        }
+        if constexpr (!HIGH)
+        {
+            for (int i = 0; i < D; i++)
+#pragma omp simd
+                for (int q = 0; q < count; q++) u[1 + i][q] = is[0][q] * is[1 + i][q], g[1 + i][q] = along[q] * u[1 + i][q] + is[0][q] * tn[i][q];
+            for (int i = 0; i < D; i++)
+                for (int j = i; j < D; j++)
+                {
+                    const int v = 1 + D + at[i][j];
+#pragma omp simd
+                    for (int q = 0; q < count; q++)
+                        u[v][q] = is[0][q] * (is[1 + i][q] * is[1 + j][q] + is[v][q]), g[v][q] = along[q] * u[v][q] + is[0][q] * (is[1 + i][q] * tn[j][q] + is[1 + j][q] * tn[i][q]);
+                }
+        }
+        else
+        {
+            for (int f = 0; f < F; f++) std::memcpy(u[1 + f], is[1 + f], count * sizeof(double)), std::memset(g[1 + f], 0, count * sizeof(double));
+            for (const Moments::Term& term : moments.up)
+            {
+                double* const out = u[1 + term.to];
+                const double *const k = is[1 + term.cumulant], *const m = u[1 + term.moment], share = term.share;
+#pragma omp simd
+                for (int q = 0; q < count; q++) out[q] += share * k[q] * m[q];
+            }
+            for (int l = 0; l < D; l++)
+                for (const Moments::Term& term : moments.over[l])
+                {
+                    double* const out = g[1 + term.to];
+                    const double *const k = is[1 + term.cumulant], *const m = term.moment < 0 ? nullptr : u[1 + term.moment], *const n = e.n[l], share = term.share;
+                    if (m)
+#pragma omp simd
+                        for (int q = 0; q < count; q++) out[q] += n[q] * share * k[q] * m[q];
+                    else
+#pragma omp simd
+                        for (int q = 0; q < count; q++) out[q] += n[q] * share * k[q];
+                }
+            for (int f = 1; f <= F; f++)
+#pragma omp simd
+                for (int q = 0; q < count; q++) g[f][q] = is[0][q] * (g[f][q] - e.w[q] * u[f][q]), u[f][q] *= is[0][q];
+        }
+        if constexpr (INNER)
+#pragma omp simd
+            for (int q = 0; q < count; q++) u[ALL - 1][q] = is[0][q] * is[ALL - 1][q], g[ALL - 1][q] = along[q] * u[ALL - 1][q];
+    }
+    for (int v = 0; v < ALL; v++)
+#pragma omp simd
+        for (int q = 0; q < count; q++)
+        {
+            const double most = fast[0][q] > fast[1][q] ? fast[0][q] : fast[1][q];
+            e.out[v][q] = 0.5 * (G[0][v][q] + G[1][v][q]) - 0.5 * most * rough[q] * (U[1][v][q] - U[0][v][q]), e.mean[v][q] = 0.5 * (U[0][v][q] + U[1][v][q]);
+        }
+}
+void any_over(const Ladder& ladder, const Moments& moments, bool inner, double far, double calm, Edges& e, int count)
+{
+    const auto one = [&]<int D>() { if (ladder.order > 2) inner ? over<D, true, true>(ladder, moments, far, calm, e, count) : over<D, true, false>(ladder, moments, far, calm, e, count);
+                                    else inner ? over<D, false, true>(ladder, moments, far, calm, e, count) : over<D, false, false>(ladder, moments, far, calm, e, count); };
+    if (ladder.dimensions == 2) one.template operator()<2>();
+    else one.template operator()<3>();
+}
+
 } // namespace
 
-Kernels VARIANT() { return {transform, any_products, climb, any_hold, any_flux, any_faces, stairs}; }
+Kernels VARIANT() { return {transform, any_products, climb, any_hold, any_flux, any_faces, stairs, any_over}; }
 
 } // namespace flowfield

@@ -258,7 +258,7 @@ class FlowDeck(Deck):
         "begin": Help('begin("‹still›")', say("How it moves at the beginning.", "처음의 속도."), start=say('"still", "layers", "random", "taylor-green", or a function of x, y in m/s', '"still", "layers", "random", "taylor-green", 또는 x, y 의 함수 (m/s)')),
         "mesh": Help("mesh(‹0.5›)", say("How wide a cell is where all have the same room.", "모두 같은 자리를 차지할 때 셀 하나의 폭."), step="µm"),
         "run": Help("run(until=‹500›)", say("When it ends.", "언제 끝낼지."), until="ns"),
-        "model": Help('model("‹field›", order=‹2›)', say("The equation.", "방정식."), equation=say('"field", or "newton" for Navier-Stokes', '"field", 또는 나비에-스토크스 "newton"'), order="2, 3, 4", compressible=say("whether the density moves", "밀도가 움직이는지"), inner=say("directions of heat within a molecule", "분자 안의 열 방향 수"), bath=say("heat is held from outside", "열을 밖에서 붙들지"), by=say('"cells": Gaussian cells that go with the gas; "grid": to check them by', '"cells": 기체와 함께 가는 가우시안 셀. "grid": 검산용 격자'), lean=say("whether cells are dealt out by the velocity as well as by the place", "셀을 나눌 때 자리와 함께 속도 차이도 볼지")),
+        "model": Help('model("‹field›", order=‹2›)', say("The equation.", "방정식."), equation=say('"field", or "newton" for Navier-Stokes', '"field", 또는 나비에-스토크스 "newton"'), order="2, 3, 4", compressible=say("whether the density moves", "밀도가 움직이는지"), inner=say("directions of heat within a molecule", "분자 안의 열 방향 수"), bath=say("heat is held from outside", "열을 밖에서 붙들지"), by=say('"cells": Gaussian cells that go with the gas; "dealt": the same, dealt out anew in every step; "grid": to check them by', '"cells": 기체와 함께 가는 가우시안 셀. "dealt": 같은 셀을 스텝마다 다시 나눔. "grid": 검산용 격자'), lean=say("whether cells are dealt out by the velocity as well as by the place", "셀을 나눌 때 자리와 함께 속도 차이도 볼지")),
         "action": Help('action("‹flap›", key="‹f›", turn=‹-30›, about=(‹53.5›, ‹49.5›), over=‹80›)', say("Moves a part at a key, and back at the next press.", "키를 누르면 부품이 움직이고, 다시 누르면 돌아옵니다."), name=say("what its button is called; the part too, where none is said", "단추에 적힐 이름. part 를 안 적으면 움직일 영역의 이름"),
                        part=say("a region, or [several]", "움직일 영역, 또는 [여럿]"), key=say("one letter", "글자 하나"), turn=say("degrees, against the clock; or a function of ns", "도, 반시계 방향. ns 의 함수도 됩니다"), move=say("(dx, dy) in µm; or a function of ns", "(dx, dy) µm. ns 의 함수도 됩니다"), over=say("ns that it takes", "걸리는 시간, ns"),
                        about=say("(x, y) of the hinge, µm; left out: its middle", "경첩의 (x, y), µm. 빼면 가운데"), at=say("ns, when it begins by itself", "저절로 시작하는 때, ns")),
@@ -395,19 +395,21 @@ class FlowDeck(Deck):
             raise DeckError(say("the end is above 0 ns", "끝 시각은 0 ns 보다 뒤입니다"))
         self.until = float(until)
 
-    def model(self, equation="field", order=2, compressible=True, inner=None, bath=False, power=0.0, seed=1, by="cells", lean=True):
-        if by not in ("cells", "grid"):
-            raise DeckError(say('by is "cells" (Gaussian cells) or "grid"', 'by 는 "cells"(가우시안 셀) 또는 "grid"(격자) 입니다'))
+    def model(self, equation="field", order=2, compressible=True, inner=None, bath=False, power=0.0, seed=1, by="cells", lean=False):
+        if by not in ("cells", "dealt", "grid"):
+            raise DeckError(say('by is "cells" (Gaussian cells), "dealt" (the same, dealt out anew in every step) or "grid"', 'by 는 "cells"(가우시안 셀), "dealt"(스텝마다 다시 나누는 셀), "grid"(격자) 입니다'))
         if equation not in ("field", "newton") or order not in (2, 3, 4) or (inner is not None and inner not in range(6)):
             raise DeckError(say('as in: model("field", order=3); "newton" is Navier-Stokes, order is 2, 3 or 4, inner 0 .. 5', '이렇게 씁니다: model("field", order=3). "newton" 은 나비에-스토크스, order 는 2, 3, 4, inner 는 0 .. 5'))
+        if by == "dealt" and order != 2:
+            raise DeckError(say('by="dealt" has order 2 alone; by="cells" has 2, 3 and 4', 'by="dealt" 는 2차만 됩니다. by="cells" 는 2, 3, 4차가 됩니다'))
         self.how = {"equation": equation, "order": order, "gas": bool(compressible), **({} if inner is None else {"inner": inner}), "bath": bool(bath), "power": float(power), "seed": int(seed), "by": by, "lean": bool(lean)}
 
     # ── what it means ──
 
     @property
     def by_cells(self):
-        """Whether it is solved by Gaussian cells: those have a mean and a variance, and nothing after them."""
-        return self.how.get("by", "cells") == "cells" and self.how.get("equation", "field") == "field" and self.how.get("order", 2) == 2 and self.how.get("gas", True)
+        """Whether it is solved by Gaussian cells."""
+        return self.how.get("by", "cells") != "grid" and self.how.get("equation", "field") == "field" and self.how.get("gas", True)
 
     def done(self):
         if not self.text.strip():
@@ -424,7 +426,7 @@ class FlowDeck(Deck):
         _gas = GASES[self.gas]
         _speed = math.sqrt(_gas.constant * self.at_kelvin / HEAT)
         _diffusion = _gas.viscous(self.at_kelvin, self.atmospheres) / (self.ell * self.per["length"] * _speed)
-        _usual, _most = (64 if self.by_cells else 128, 512) if "z" not in _long else (16 if self.how.get("by", "cells") == "cells" else 64, 128)
+        _usual, _most = (64 if self.by_cells else 128, 512) if "z" not in _long else (16 if self.how.get("by", "cells") != "grid" else 64, 128)
         _wanted = _side / self.step if self.step else _usual
         _grid = next((_g for _g in GRIDS if _g >= _wanted - 1e-6), None)
         if _grid is None or _grid > _most:

@@ -371,7 +371,8 @@ void lean(const std::vector<std::array<double, 3>>& warmer)
         for (int b = 0; b < d; b++)            // from cell to cell: that of one alone is as uneven as what it has got
         {
             double to_[3];
-            slope_of(k, [&](long i) { return cells[i].u[b]; }, to_);
+            if (nets) for (int a = 0; a < d; a++) to_[a] = slopes_[(k * d + a) * state.values + 1 + b];
+            else slope_of(k, [&](long i) { return cells[i].u[b]; }, to_);
             for (int a = 0; a < d; a++) K[k][a * 3 + b] = to_[a];
         }
         for (int a = 0; a < d; a++)
@@ -400,7 +401,7 @@ void lean(const std::vector<std::array<double, 3>>& warmer)
                 for (int e = 0; e < d; e++) m[a * 3 + b] += of_u * K[k][a * 3 + e] * K[k][b * 3 + e];
                 if (a == b) whole += m[a * 4];
             }
-        for (int e = 0; e < 9; e++) longs[k][e] += FOLLOW * (trust * m[e] * NEEDLE / (NEEDLE + whole) - longs[k][e]);
+        for (int e = 0; e < 9; e++) longs[k][e] += (nets ? 2 * FOLLOW : FOLLOW) * (trust * m[e] * NEEDLE / (NEEDLE + whole) - longs[k][e]);
     });
     longer = longs;
     for (int turn_ = 0; turn_ < SMOOTH; turn_++)

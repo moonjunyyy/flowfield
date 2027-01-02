@@ -56,7 +56,7 @@ CELLS = {"alone": ({}, ""), "a wall": ({}, "start layers\nwall circle at 50% 50%
 @pytest.mark.parametrize("which", list(CELLS))
 def test_the_cells(which, single):
     _settings, _scene = CELLS[which]
-    _a, _b = both(Settings(**{"grid": 32, "heat": 2.0, "inner": 1} | _settings), _scene, 0.1, single)
+    _a, _b = both(Settings(**{"grid": 32, "heat": 2.0, "inner": 1, "by": "dealt"} | _settings), _scene, 0.1, single)
     _near = not single and which != "space and a wind"          # they are dealt out to a part in 10^5 (10^3 in space), and only on the same way there are two nearer than that
     assert far(_a, _b) < (1e-7 if _near else 3e-3)
     assert np.allclose(_a.push(), _b.push(), rtol=1e-6 if _near else 1e-3, atol=1e-7 if _near else 1e-3)
@@ -115,10 +115,11 @@ def test_cuda_takes_the_kernels():
 
 def test_it_is_here_until_a_card_is_chosen(monkeypatch):
     monkeypatch.setattr(devices, "found", lambda: {"cuda": ("a card", "", True, True), "opencl": ("", "none", False, False)})
-    _where = lambda **_s: fluid.Fluid._where(type("F", (), {"settings": Settings(**_s), "cells": Settings(**_s).by == "cells"}))      # noqa: E731
+    _where = lambda **_s: fluid.Fluid._where(type("F", (), {"settings": Settings(**_s), "cells": Settings(**_s).by != "grid"}))      # noqa: E731
     assert _where(grid=512, by="grid").device == "cpu" and _where(dimensions=3, grid=64).device == "cpu"
     devices.want("cuda")
     try:
-        assert _where(grid=32, by="grid") == _where(grid=32) == devices.On("cuda", True, "a card")
+        assert _where(grid=32, by="grid") == _where(grid=32, by="dealt") == devices.On("cuda", True, "a card")
+        assert _where(grid=32).device == "cpu"                     # no kernels for what goes over the edges
     finally:
         devices.want()

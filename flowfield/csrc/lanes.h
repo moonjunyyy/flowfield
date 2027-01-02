@@ -24,6 +24,13 @@ struct Transform
     explicit Transform(int length);             // 2^a 3^b 5^c
 };
 
+/* Edges side by side: the normal, how fast the edge goes along it; of the cell on each side what it is in its middle, in order as `faces` has it, and how much that changes to the edge. */
+struct Edges
+{
+    static constexpr int SOME = 64, MOST = 36;
+    alignas(64) double n[3][SOME], w[SOME], is[2][MOST][SOME], by[2][MOST][SOME], out[MOST][SOME], mean[MOST][SOME];
+};
+
 struct Kernels
 {
     // sum over j of x_j exp(-2 pi i j k / length), [length][LANES] each; the result is in re, im, and work is lost.
@@ -45,6 +52,8 @@ struct Kernels
     // the same of a gas that is followed beyond Theta: the values are rho, the cumulants, the inner heat. far: the farthest speed that
     // carries, in roots of the heat along n
     void (*stairs)(const Ladder& ladder, const Moments& moments, int n, bool inner, double far, const double* const* const* at, double* const* flux, int count);
+    // what goes over `count` edges between two cells (across.inl), and what the two have there in the mean
+    void (*over)(const Ladder& ladder, const Moments& moments, bool inner, double far, double calm, Edges& e, int count);
 };
 
 const Kernels& kernels();                       // the best this processor can do

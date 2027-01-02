@@ -1,15 +1,29 @@
-{"by": "cells", "mesh": 1.875, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 1020, "drag": 2.472, "cpu": 29.6, "seconds": 29.7}
-{"by": "cells", "mesh": 1.25, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 2288, "drag": 2.2, "cpu": 126.5, "seconds": 126.6}
-{"by": "cells", "mesh": 0.9375, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 4080, "drag": 2.0793, "cpu": 364.7, "seconds": 379.7}
-{"by": "flat", "mesh": 1.875, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 1020, "drag": 2.4222, "cpu": 18.7, "seconds": 18.7}
-{"by": "flat", "mesh": 1.25, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 2288, "drag": 2.1693, "cpu": 62.8, "seconds": 62.8}
-{"by": "flat", "mesh": 0.9375, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 4080, "drag": 2.0596, "cpu": 192.5, "seconds": 192.5}
+{"by": "dealt, lean", "mesh": 1.875, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 1020, "drag": 2.472, "cpu": 29.6, "seconds": 29.7}
+{"by": "dealt, lean", "mesh": 1.25, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 2288, "drag": 2.2, "cpu": 126.5, "seconds": 126.6}
+{"by": "dealt, lean", "mesh": 0.9375, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 4080, "drag": 2.0793, "cpu": 364.7, "seconds": 379.7}
+{"by": "dealt", "mesh": 1.875, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 1020, "drag": 2.4222, "cpu": 18.7, "seconds": 18.7}
+{"by": "dealt", "mesh": 1.25, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 2288, "drag": 2.1693, "cpu": 62.8, "seconds": 62.8}
+{"by": "dealt", "mesh": 0.9375, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 4080, "drag": 2.0596, "cpu": 192.5, "seconds": 192.5}
 {"by": "grid", "mesh": 1.0, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 4096, "drag": 4.2173, "cpu": 9.1, "seconds": 9.1}
 {"by": "grid", "mesh": 0.5, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 14400, "drag": 3.0171, "cpu": 31.8, "seconds": 31.8}
 {"by": "grid", "mesh": 0.234375, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 65536, "drag": 2.3848, "cpu": 269.0, "seconds": 270.5}
-{"by": "cells", "mesh": 3.75, "dimensions": 3, "wide": 16.0, "ns": 200, "many": 3456, "drag": 3.0568, "cpu": 237.6, "seconds": 237.8}
-{"by": "flat", "mesh": 3.75, "dimensions": 3, "wide": 16.0, "ns": 200, "many": 3456, "drag": 3.2344, "cpu": 154.4, "seconds": 154.4}
-{"by": "cells", "mesh": 3.75, "dimensions": 2, "wide": 16.0, "ns": 200, "many": 240, "drag": 2.8507, "cpu": 0.9, "seconds": 0.9}
-{"by": "cells", "mesh": 2.5, "dimensions": 2, "wide": 16.0, "ns": 200, "many": 546, "drag": 2.4938, "cpu": 5.2, "seconds": 5.2}
-{"by": "cells", "mesh": 1.875, "dimensions": 2, "wide": 16.0, "ns": 200, "many": 952, "drag": 2.3333, "cpu": 12.9, "seconds": 12.9}
+{"by": "dealt, lean", "mesh": 3.75, "dimensions": 3, "wide": 16.0, "ns": 200, "many": 3456, "drag": 3.0568, "cpu": 237.6, "seconds": 237.8}
+{"by": "dealt", "mesh": 3.75, "dimensions": 3, "wide": 16.0, "ns": 200, "many": 3456, "drag": 3.2344, "cpu": 154.4, "seconds": 154.4}
+{"by": "dealt, lean", "mesh": 3.75, "dimensions": 2, "wide": 16.0, "ns": 200, "many": 240, "drag": 2.8507, "cpu": 0.9, "seconds": 0.9}
+{"by": "dealt, lean", "mesh": 2.5, "dimensions": 2, "wide": 16.0, "ns": 200, "many": 546, "drag": 2.4938, "cpu": 5.2, "seconds": 5.2}
+{"by": "dealt, lean", "mesh": 1.875, "dimensions": 2, "wide": 16.0, "ns": 200, "many": 952, "drag": 2.3333, "cpu": 12.9, "seconds": 12.9}
 {"by": "grid", "mesh": 1.25, "dimensions": 3, "wide": 16.0, "ns": 200, "many": 110592, "drag": 6.1639, "cpu": 219.3, "seconds": 219.9}
+{"by": "cells", "mesh": 1.875, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 1020, "drag": 2.5145, "cpu": 3.4, "seconds": 3.4}
+{"by": "cells", "mesh": 1.25, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 2288, "drag": 2.2729, "cpu": 12.7, "seconds": 12.7}
+{"by": "cells", "mesh": 0.9375, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 4080, "drag": 2.135, "cpu": 29.3, "seconds": 29.3}
+{"by": "cells", "mesh": 3.75, "dimensions": 2, "wide": 16.0, "ns": 200, "many": 240, "drag": 3.5626, "cpu": 0.1, "seconds": 0.1}
+{"by": "cells", "mesh": 2.5, "dimensions": 2, "wide": 16.0, "ns": 200, "many": 546, "drag": 2.7933, "cpu": 0.6, "seconds": 0.6}
+{"by": "cells", "mesh": 1.875, "dimensions": 2, "wide": 16.0, "ns": 200, "many": 952, "drag": 2.4697, "cpu": 1.3, "seconds": 1.3}
+{"by": "cells", "mesh": 3.75, "dimensions": 3, "wide": 16.0, "ns": 200, "many": 3456, "drag": 3.6898, "cpu": 9.5, "seconds": 9.5}
+{"by": "cells", "mesh": 2.5, "dimensions": 3, "wide": 16.0, "ns": 200, "many": 13718, "drag": 3.1929, "cpu": 53.9, "seconds": 54.0}
+{"by": "cells", "mesh": 0.625, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 9180, "drag": 2.0608, "cpu": 181.5, "seconds": 181.5}
+{"by": "cells", "mesh": 0.47, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 16284, "drag": 2.0617, "cpu": 391.3, "seconds": 391.4}
+{"by": "lean", "mesh": 1.875, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 1020, "drag": 2.0342, "cpu": 6.9, "seconds": 6.9}
+{"by": "lean", "mesh": 1.25, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 2288, "drag": 1.7764, "cpu": 39.9, "seconds": 39.9}
+{"by": "lean", "mesh": 0.94, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 4080, "drag": 1.6362, "cpu": 123.8, "seconds": 123.8}
+{"by": "lean", "mesh": 0.625, "dimensions": 2, "wide": 6.0, "ns": 700, "many": 9180, "drag": 1.7622, "cpu": 678.0, "seconds": 678.4}

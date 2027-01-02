@@ -1,6 +1,7 @@
 #include "cells.h"
 #include "cells_card.h"
 #include "diagonals.h"
+#include "lanes.h"
 #include "polygon.h"
 #include "solid.h"
 
@@ -290,8 +291,8 @@ struct Cells::Parts
 #include "space.inl"
 #include "across.inl"
 
-    bool nets = std::getenv("FLOWFIELD_NET") != nullptr;
-    void go(double time) { if (d == 2 && nets) go_across(time); else if (d == 2) go_plane(time); else go_space(time); }
+    bool nets = true;                           // they give each other what goes over their edges (across.inl); else what has flown is dealt out anew
+    void go(double time) { if (nets) go_across(time); else if (d == 2) go_plane(time); else go_space(time); }
     void divide_all() { if (d == 2) divide(true); else divide_space(true); stale = false; }
 
     /* change(rho, u, T .. as State has them, cell) of every cell, of what its velocities are about their slope. */
@@ -320,14 +321,15 @@ struct Cells::Parts
     }
 };
 
-Cells::Cells(const Law& law, int inner, int threads, const std::string& device, bool single)
+Cells::Cells(const Law& law, int inner, int threads, const std::string& device, bool single, bool dealt)
     : state(law, inner), law(state.law), inner(inner), pairs(state.pairs)
 {
     if (law.dimensions != 2 && law.dimensions != 3) throw std::invalid_argument("a gas has 2 or 3 dimensions");
-    if (law.newton || (law.order != 2 && !std::getenv("FLOWFIELD_NET"))) throw std::invalid_argument("a cell is a Gaussian: its velocities have a mean and a variance, and nothing after them");
+    if (law.newton || (law.order != 2 && dealt)) throw std::invalid_argument("a cell is a Gaussian: its velocities have a mean and a variance, and nothing after them");
     if (law.grid < 8) throw std::invalid_argument("there are too few cells");
     if (!(law.tau > 0) || !(law.heat > 0) || inner < 0 || !(law.power >= 0)) throw std::invalid_argument("tau and heat are above 0, and power not below");
-    own = std::make_unique<Parts>(state, threads);
+    own = std::make_unique<Parts>(state, threads), own->nets = !dealt;
+    if (!dealt && device != "cpu") throw std::invalid_argument("cells that are not dealt out anew have no kernels");
     if (device != "cpu") own->card = std::make_unique<CellsCard>(device, single, law.dimensions, law.dimensions == 2 ? 16 : 29, SIDE);
     set(nullptr, nullptr, nullptr);
 }
@@ -520,6 +522,8 @@ void Cells::set(const double* density, const double* u, const double* theta)
     });
     p.each(p.N, [&](long i) { if (!p.bodies.empty()) p.out(p.cells[i].x, 0.3); });
     const std::vector<double> laid = density ? std::vector<double>(density, density + size) : std::vector<double>(size, 1.0);
+    p.strung = false, p.load.clear(), p.aimed.clear();
+    p.beyond.assign(p.N * p.thirds(), 0.0);
     if (d == 2) p.lay_plane(laid);
     else p.lay_space(laid);
     p.each(p.N, [&](long i)
@@ -576,7 +580,9 @@ void Cells::carry(const Cells& from)
     const Parts& o = *from.own;
     p.N = o.N, p.amount = o.amount, p.cells = o.cells, p.room = o.room, p.load = o.load, p.leaning = o.leaning;
     p.site = o.site, p.lift = o.lift, p.turned = o.turned, p.stale = true, p.metric = o.metric, p.leans = o.leans, p.ups = o.ups, p.extent = o.extent, p.reach = o.reach, p.trust = o.trust, p.longs = o.longs;
-    p.bodies = o.bodies, p.fine = o.fine, p.ground = o.ground;
+    p.bodies = o.bodies, p.fine = o.fine, p.ground = o.ground, p.strung = false;
+    if (from.law.order == law.order) p.beyond = o.beyond;
+    else p.beyond.assign(p.N * p.thirds(), 0.0);
     if (inner && !o.inner)
         for (Parts::Cell& c : p.cells) { c.within = 0; for (int a = 0; a < p.d; a++) c.within += c.T[a * 4] / p.d; }
 }
@@ -663,7 +669,7 @@ void Cells::cut(double time)
         {
             double sum = 0;
             for (const auto& [j, k] : near[i]) sum += k * (in[i] - in[j]);
-            out[i] = 0.5 * sum / (amount * p.loaded(i));
+            out[i] = (p.nets ? 1 : 0.5) * sum / (amount * p.loaded(i));      // what is dealt out anew is mixed by that as much again
         });
     };
     const auto product = [&](const double* a, const double* b)
@@ -802,10 +808,10 @@ double Cells::longest_step()
         const double fast = (std::sqrt(heat) + std::sqrt(through / 3)) / (FLIGHT * std::pow(p.room[i], 1.0 / p.d)) + 2 * std::sqrt(slope);
         most = fast > most || std::isnan(fast) ? fast : most;
     }
-    double dt = 1 / most;
+    double dt = (p.nets ? 1.5 * std::min(1.0, 2.34 / state.farthest()) : 1) / most;      // the higher orders carry faster
     for (const Parts::Body& b : p.bodies)       // nor does a wall go through one
         dt = std::min(dt, 0.25 * p.even / std::max(1e-9, std::sqrt(b.v[0] * b.v[0] + b.v[1] * b.v[1] + b.v[2] * b.v[2]) + std::abs(b.spin) * 0.25 * SIDE));
-    return std::min(dt, 16 * law.tau);
+    return std::min({dt, 16 * law.tau, p.beside_walls() / 1.3});
 }
 
 void Cells::kick(const double* momentum)
