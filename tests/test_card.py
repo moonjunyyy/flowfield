@@ -29,7 +29,8 @@ def both(settings, scene="", time=0.3, single=False):
 
 def far(a, b):
     _pairs = [(_x.density(), _x.fields()[0], _x.fields()[2]) for _x in (a, b)]
-    return max(np.abs(_p - _q).max() / np.abs(_p).max() for _p, _q in zip(*_pairs) if _p is not None)
+    _open = a.solid < 0.01 if a.solid is not None and a.cells else slice(None)          # within what is solid there is no cell to tell of
+    return max(np.abs((_p - _q)[..., _open]).max() / np.abs(_p).max() for _p, _q in zip(*_pairs) if _p is not None)
 
 
 GAS = {"flat": {}, "inner": {"inner": 3}, "newton": {"equation": "newton", "inner": 1}, "bath": {"bath": True}, "driven": {"power": 1.0},
@@ -61,6 +62,36 @@ def test_the_cells(which, single):
     assert far(_a, _b) < (1e-7 if _near else 3e-3)
     assert np.allclose(_a.push(), _b.push(), rtol=1e-6 if _near else 1e-3, atol=1e-7 if _near else 1e-3)
     assert _b.measure()["uneven"] < 1.1e-3
+
+
+NET = {"second": {}, "third": {"order": 3}, "fourth": {"order": 4}, "round": {"lean": False}, "space": {"dimensions": 3, "grid": 12}, "space fourth": {"dimensions": 3, "grid": 12, "order": 4}}
+
+
+@needs_card
+@pytest.mark.parametrize("single", [False, True])
+@pytest.mark.parametrize("which", list(NET))
+def test_what_goes_over_the_edges(which, single):
+    _a, _b = both(Settings(**{"grid": 32, "heat": 2.0, "inner": 1, "start": "random"} | NET[which]), "", 0.1, single)
+    assert far(_a, _b) < (1e-5 if single else 1e-6)
+
+
+@needs_card
+@pytest.mark.parametrize("single", [False, True])
+@pytest.mark.parametrize("scene", ["start layers\nwall circle at 50% 50% size 1.7\n", "wind 1 0\nwall circle at 30% 51% size 1.4\n"])
+@pytest.mark.parametrize("settings", [{}, {"order": 4}, {"dimensions": 3, "grid": 12}])
+def test_edges_beside_what_is_solid(settings, scene, single):
+    """In some places a part is beside another by less than these numbers tell, and then they go different ways."""
+    _a, _b = both(Settings(**{"grid": 32, "heat": 2.0, "inner": 1} | settings), scene, 0.1, single)
+    assert far(_a, _b) < 2e-2
+    assert np.allclose(_a.push(), _b.push(), rtol=3e-3, atol=5e-3)
+
+
+@needs_card
+def test_in_32_bits_the_cells_keep_what_they_have():
+    _a, _b = both(Settings(grid=32, heat=2.0, start="random"), "", 2.0, True)
+    _m, _n = _a.measure(), _b.measure()
+    assert _n["motion"] + _n["warmth"] == pytest.approx(_m["motion"] + _m["warmth"], rel=1e-5)
+    assert far(_a, _b) < 5e-3
 
 
 @needs_card
@@ -109,7 +140,7 @@ def test_cuda_takes_the_kernels():
         _ptx = [native.cuda_ptx(_single) for _single in (False, True)]
     except RuntimeError as _error:
         pytest.skip(str(_error))
-    for _name in ("faces", "stairs", "flows", "holds", "deal_flat", "deal_solid", "parts_solid"):
+    for _name in ("faces", "stairs", "flows", "holds", "deal_flat", "deal_solid", "parts_solid", "net_flat", "net_solid", "net_slopes", "net_gives", "net_gathers"):
         assert all(f".entry {_name}(" in _p for _p in _ptx)
 
 
@@ -120,6 +151,6 @@ def test_it_is_here_until_a_card_is_chosen(monkeypatch):
     devices.want("cuda")
     try:
         assert _where(grid=32, by="grid") == _where(grid=32, by="dealt") == devices.On("cuda", True, "a card")
-        assert _where(grid=32).device == "cpu"                     # no kernels for what goes over the edges
+        assert _where(grid=32).device == "cuda"
     finally:
         devices.want()

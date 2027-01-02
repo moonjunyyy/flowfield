@@ -84,7 +84,7 @@ class FlowTree:
             "model": lambda: [Field("equation", say("Equation", "방정식"), "choice", usual="field", choices=["field", "newton"], names=(say("motion and heat (field)", "운동과 열의 장방정식"), say("Navier-Stokes", "나비에-스토크스")), quoted=True),
                               Field("compressible", say("Compressible", "압축성"), "switch", usual=True), Field("order", say("Order", "절단 차수"), "choice", usual="2", choices=["2", "3", "4"], help=say("How much of how the velocities of a cell are spread is followed: 2 the heat, 3 its flow too, 4 one more", "셀 안의 속도 분포를 어디까지 따라갈지. 2 는 열, 3 은 열의 흐름까지, 4 는 그 다음까지")),
                               Field("by", say("Solved on", "푸는 방법"), "choice", usual="cells", choices=["cells", "dealt", "grid"], names=(say("Gaussian cells", "가우시안 셀"), say("cells dealt out anew", "스텝마다 다시 나누는 셀"), say("grid (to check by)", "격자 (검산용)")), quoted=True),
-                              Field("lean", say("Cells by velocity too", "셀 배정에 속도도"), "switch", usual=False),
+                              Field("lean", say("Cells by velocity too", "셀 배정에 속도도"), "switch", usual=True),
                               Field("inner", say("Inner ways of heat", "분자 안 열 방향 수"), usual=lambda _s: _s.flow.inner), Field("bath", say("Heat held from outside", "열을 밖에서 붙듦"), "switch", usual=False),
                               Field("power", say("Stirring", "휘젓는 세기"), usual=0), Field("seed", say("Seed", "난수 씨"), usual=1)],
             "compute": compute,

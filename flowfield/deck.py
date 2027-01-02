@@ -395,7 +395,7 @@ class FlowDeck(Deck):
             raise DeckError(say("the end is above 0 ns", "끝 시각은 0 ns 보다 뒤입니다"))
         self.until = float(until)
 
-    def model(self, equation="field", order=2, compressible=True, inner=None, bath=False, power=0.0, seed=1, by="cells", lean=False):
+    def model(self, equation="field", order=2, compressible=True, inner=None, bath=False, power=0.0, seed=1, by="cells", lean=True):
         if by not in ("cells", "dealt", "grid"):
             raise DeckError(say('by is "cells" (Gaussian cells), "dealt" (the same, dealt out anew in every step) or "grid"', 'by 는 "cells"(가우시안 셀), "dealt"(스텝마다 다시 나누는 셀), "grid"(격자) 입니다'))
         if equation not in ("field", "newton") or order not in (2, 3, 4) or (inner is not None and inner not in range(6)):

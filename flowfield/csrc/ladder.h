@@ -26,7 +26,7 @@ struct Ladder
     std::vector<std::vector<int>> directions;                           // of each field
     std::vector<std::vector<int>> above;                                // of each field: the field k_(I l) for each l, -1 beyond the last
     std::vector<Term> terms;                                            // of the second sum; a field is a, its slope along l is fields + a * dimensions + l
-    std::vector<Parting> partings, pairs;                               // all of them; of the fourth cumulant into two pairs
+    std::vector<Parting> partings, pairs, halves;                       // all of them; of the fourth cumulant into two pairs; into two, each way once
 
     Ladder(int dimensions, int order);
     int field(std::vector<int> which) const;                            // of these directions, in any order

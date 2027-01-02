@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "flowfield"
-version = "0.17.0"
+version = "0.18.0"
 description = "A fluid as its mean velocity and its heat tensor, which trade with each other: the field equations solved in a periodic box, with a GTK 4 / OpenGL window."
 readme = "readme.md"
 requires-python = ">=3.13"

@@ -452,6 +452,23 @@ void lift_with()
     });
     even_out(ups, want);
     each(N, [&](long k) { lift[k] += ups[k][0]; });
+    if (!nets) return;
+    // and of p only what is the slope of that: with what goes round in it there is no place where a site is in the middle of its part, and they would go round for ever
+    each(N, [&](long k)
+    {
+        Matrix m{};
+        Vector sum = {0, 0, 0}, r;
+        for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++)
+        {
+            const int j = beside[s].which;
+            const double w = weight(s);
+            for (int a = 0; a < d; a++) r[a] = apart(a, site[k][a] - site[j][a]);
+            for (int a = 0; a < d; a++) { sum[a] += 0.5 * w * r[a] * (ups[k][0] - ups[j][0]); for (int b = 0; b < d; b++) m[a * 3 + b] += w * r[a] * r[b]; }
+        }
+        if (!above(d, m, 4e-3)) return;
+        const Matrix one = inverse(d, m);
+        for (int a = 0; a < d; a++) { leans[k][a] = 0; for (int b = 0; b < d; b++) leans[k][a] += one[a * 3 + b] * sum[b]; }
+    });
 }
 double weight(long s) const { return beside[s].long_ / (d == 2 ? even : even * even) + 0.02; }
 /* x, so that the sum over the edges of weight (x_k - x_j) is what is wanted. */
@@ -489,7 +506,7 @@ void even_out(std::vector<Vector>& x, std::vector<Vector>& want)
 void show(double* density, double* u, double* gradient, double* theta)
 {
     constexpr double WIDE = 3.6;                // of the Gaussian by which a part speaks, in its own variance
-    if (stale) { if (d == 2) divide(true); else divide_space(true); stale = false; }
+    if (stale) divide_all();
     struct One { Vector x; double w, rho, g[3], v[3], h[3]; Matrix S1, K, T; };
     std::vector<One> all(N);
     std::vector<Vector> at_(N);

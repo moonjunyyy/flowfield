@@ -75,13 +75,11 @@ FUNCTION REAL between(long k, long j, int d, REAL* w, GLOBAL const int* C, GLOBA
     return R(0.5) * (near + lift[k]);
 }
 
-KERNEL parts_flat(long count, GLOBAL const int* order, GLOBAL const int* bins, GLOBAL const int* C, GLOBAL const REAL* X, GLOBAL const REAL* lift, GLOBAL const REAL* leans, GLOBAL const int* P,
-                  GLOBAL const REAL* Q, GLOBAL int* few, GLOBAL int* who, GLOBAL REAL* plane, GLOBAL REAL* fars, GLOBAL REAL* areas)
+// whose part of the box k is: what of it no other has; of: who is beyond each edge
+FUNCTION Flat* part_flat(Flat* one, Flat* two, REAL* farthest, long k, GLOBAL const int* order, GLOBAL const int* bins, GLOBAL const int* C, GLOBAL const REAL* X, GLOBAL const REAL* lift,
+                         GLOBAL const REAL* leans, GLOBAL const int* P, GLOBAL const REAL* Q)
 {
-    long k = AT;
-    if (k >= count) return;
-    Flat one, two;
-    Flat *p = &one, *q = &two;
+    Flat *p = one, *q = two;
     int along = P[0];
     REAL wide = Q[3], w[3];
     p->count = 0;
@@ -111,6 +109,18 @@ KERNEL parts_flat(long count, GLOBAL const int* order, GLOBAL const int* bins, G
             }
         if (ring && ring * Q[0] > sqrt(far) + Q[2]) break;
     }
+    *farthest = far;
+    return p;
+}
+
+KERNEL parts_flat(long count, GLOBAL const int* order, GLOBAL const int* bins, GLOBAL const int* C, GLOBAL const REAL* X, GLOBAL const REAL* lift, GLOBAL const REAL* leans, GLOBAL const int* P,
+                  GLOBAL const REAL* Q, GLOBAL int* few, GLOBAL int* who, GLOBAL REAL* plane, GLOBAL REAL* fars, GLOBAL REAL* areas)
+{
+    long k = AT;
+    if (k >= count) return;
+    Flat one, two;
+    REAL w[3], far;
+    Flat* p = part_flat(&one, &two, &far, k, order, bins, C, X, lift, leans, P, Q);
     REAL area = 0;
     for (int i = 1; i + 1 < p->count; i++) area += (p->x[i] - p->x[0]) * (p->y[i + 1] - p->y[0]) - (p->x[i + 1] - p->x[0]) * (p->y[i] - p->y[0]);
     areas[k] = R(0.5) * area;
@@ -362,14 +372,10 @@ KERNEL weigh_solid(long count, GLOBAL const int* what, GLOBAL REAL* tells, GLOBA
     m[0] = whole > 0 ? m[0] / whole : 0;
 }
 
-KERNEL parts_solid(long count, GLOBAL const int* order, GLOBAL const int* bins, GLOBAL const int* C, GLOBAL const REAL* X, GLOBAL const REAL* lift, GLOBAL const REAL* leans, GLOBAL const int* P,
-                   GLOBAL const REAL* Q, GLOBAL int* few, GLOBAL int* who, GLOBAL REAL* plane, GLOBAL REAL* fars, GLOBAL REAL* areas)
+FUNCTION Solid_* part_solid(Solid_* one, Solid_* two, Cutting* room, REAL* farthest, long k, GLOBAL const int* order, GLOBAL const int* bins, GLOBAL const int* C, GLOBAL const REAL* X,
+                            GLOBAL const REAL* lift, GLOBAL const REAL* leans, GLOBAL const int* P, GLOBAL const REAL* Q)
 {
-    long k = AT;
-    if (k >= count) return;
-    Solid_ one, two;
-    Cutting room;
-    Solid_ *p = &one, *q = &two;
+    Solid_ *p = one, *q = two;
     int along = P[0];
     REAL w[3];
     solid_box(p, Q[3]);
@@ -379,7 +385,7 @@ KERNEL parts_solid(long count, GLOBAL const int* order, GLOBAL const int* bins, 
             REAL sign = high ? 1 : -1;
             w[0] = w[1] = w[2] = 0;
             w[a] = sign;
-            if (solid_cut(p, q, &room, w, sign * (Q[14 + 3 * high + a] - C[k * 3 + a] * Q[0] - X[k * 3 + a]), -3)) { Solid_* t = p; p = q; q = t; }
+            if (solid_cut(p, q, room, w, sign * (Q[14 + 3 * high + a] - C[k * 3 + a] * Q[0] - X[k * 3 + a]), -3)) { Solid_* t = p; p = q; q = t; }
         }
     REAL far = solid_far(p);
     for (int ring = 0; ring < 8 && p->corners; ring++)
@@ -396,11 +402,24 @@ KERNEL parts_solid(long count, GLOBAL const int* order, GLOBAL const int* bins, 
                         if (j == k) continue;
                         REAL off = between(k, j, 3, w, C, X, lift, leans, P, Q);
                         if (off > 0 && off * off > far * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2])) continue;
-                        if (solid_cut(p, q, &room, w, off, j)) { Solid_* t = p; p = q; q = t; far = solid_far(p); }
+                        if (solid_cut(p, q, room, w, off, j)) { Solid_* t = p; p = q; q = t; far = solid_far(p); }
                     }
                 }
         if (ring && ring * Q[0] > sqrt(far) + Q[2]) break;
     }
+    *farthest = far;
+    return p;
+}
+
+KERNEL parts_solid(long count, GLOBAL const int* order, GLOBAL const int* bins, GLOBAL const int* C, GLOBAL const REAL* X, GLOBAL const REAL* lift, GLOBAL const REAL* leans, GLOBAL const int* P,
+                   GLOBAL const REAL* Q, GLOBAL int* few, GLOBAL int* who, GLOBAL REAL* plane, GLOBAL REAL* fars, GLOBAL REAL* areas)
+{
+    long k = AT;
+    if (k >= count) return;
+    Solid_ one, two;
+    Cutting room;
+    REAL w[3], far;
+    Solid_* p = part_solid(&one, &two, &room, &far, k, order, bins, C, X, lift, leans, P, Q);
     REAL volume = 0;
     int found = 0;
     for (int f = 0; f < p->faces; f++)

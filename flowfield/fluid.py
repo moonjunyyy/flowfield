@@ -22,7 +22,7 @@ class Settings:
     equation: str = param("field", choices=("field", "newton"), help="field: velocity and heat tensor; newton: Navier-Stokes of the viscosity heat * tau")
     gas: bool = param(True, help="The density moves: each place keeps an amount of the fluid, and that amount presses as density * Theta and carries sound; without it the density is kept at 1")
     by: str = param("cells", choices=("cells", "dealt", "grid"), help="cells: the gas as Gaussians of the same amount, whose mean velocity is u and whose variance is the heat, and which give each other what goes over their edges; dealt: the same Gaussians, flown and dealt out anew in every step (order 2 alone); grid: what goes over the faces of places that stand still")
-    lean: bool = param(False, help="Cells are dealt out by the velocity as well as by the place, so that they lie flat where it changes")
+    lean: bool = param(True, help="Cells are dealt out by the velocity as well as by the place, so that they lie flat where it changes")
     inner: int = param(0, choices=(0, 1, 2, 3, 4, 5), help="Directions of heat within a molecule; sound runs at sqrt((1 + 2 / (dimensions + inner)) heat), air has 5 in all")
     order: int = param(2, choices=(2, 3, 4), help="The last cumulant of the velocities that is followed: 2 Theta, 3 the flow of heat too, 4 one more; D stands for what is beyond")
     start: str = param("layers", choices=("layers", "random", "taylor-green", "still"), help="The velocity at the beginning; its mean square is 1")
@@ -101,8 +101,6 @@ class Fluid:
         _s = self.settings
         if not _s.gas:
             return devices.choose(say("the fluid that keeps its density", "밀도가 그대로인 유체"), able=())
-        if self.cells and _s.by == "cells":
-            return devices.choose(say("Gaussian cells", "가우시안 셀"), able=())
         return devices.choose(say("Gaussian cells", "가우시안 셀") if self.cells else say("the gas on the grid", "격자 위의 기체"), usual="single")
 
     def settle(self):

@@ -77,6 +77,7 @@ Ladder::Ladder(int dimensions, int order) : dimensions(dimensions), order(order)
         {
             Parting p{f, {}};
             for (const auto& block : one) p.parts.push_back(field(block));
+            if (one.size() == 2) halves.push_back(p);
             if (m == 4 && one.size() == 2 && one[0].size() == 2) pairs.push_back(p);
             partings.push_back(std::move(p));
         }

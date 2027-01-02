@@ -91,6 +91,26 @@ def test_cells_lie_flat_where_the_velocity_changes():
     assert _flat[0] > 1.12 * _flat[1]
 
 
+def test_leaning_loses_no_pressure_before_a_wall():
+    """What presses and what moves are together the same along the way to where the flow stops, leaning or not, and so is the drag: no more of it than the cells are coarse."""
+    _drag, _whole = [], []
+    for _lean in (False, True):
+        _d = FlowDeck(f'size(x=60, y=60)\nfluid(air)\nmesh(2.5)\ncircle("post", at=(20, 30), diameter=6)\nwind(100)\nmodel("field", lean={_lean})\n')
+        _f, _ns = Fluid(_d.flow, scene=_d.scene, threads=4), 1e-9 / _d.units.time
+        _f.advance(300 * _ns)
+        _f.push()
+        _n, _sum = _f.settings.grid, 0
+        for _t in range(310, 601, 10):
+            _f.advance(_t * _ns)
+            _u, _, _h = _f.fields()
+            _sum = _sum + _f.density() * np.stack([(_h[0, 0] + _h[1, 1]) / 2, (_u ** 2).sum(0) / 2])
+        _half = 0.5 * (100 / _d.units.velocity) ** 2
+        _press, _moves = _sum[:, :, _n // 2] / 30 / _half
+        _drag.append(_f.push()[0] / (_half * 6 / _d.ell * 300 * _ns))
+        _whole.append((_press + _moves)[int(15.5 / 60 * _n)] - _sum[0, 0].mean() / 30 / _half)
+    assert _drag[1] == pytest.approx(_drag[0], rel=0.08) and min(_whole) > 0.97
+
+
 def test_an_open_side_in_space():
     """The outside goes on without end: an even wind is let in as it goes out."""
     _d = FlowDeck('size(x=60, y=60, z=60)\nfluid(air)\nmesh(5)\nbegin("still")\nwind(150)\n')

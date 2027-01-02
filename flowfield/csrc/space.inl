@@ -167,6 +167,7 @@ void carve(const Solid& p, const Vector& from, F&& free, G&& solid) const
 
 void divide_space(bool exact)
 {
+    bare = bare && !exact;
     constexpr int MANY = 1500, KNOWN = 160;
     const double wide = std::min(5 * even, 0.499 * SIDE);
     bool near_ = nets && exact && !stale && static_cast<long>(besides.size()) == N;     // as divide_near of plane.inl
@@ -579,7 +580,7 @@ void come_and_go(std::vector<Flown>& gas, const std::vector<int>& left, double t
 
 void go_space(double time)
 {
-    if (stale) divide_space(true), stale = false;
+    if (stale || bare) divide_all();
     pools.resize(2 * crew.size + 1);
     std::vector<std::vector<Flown>> made(crew.size);
     std::vector<Vector> took(crew.size, {0, 0, 0});

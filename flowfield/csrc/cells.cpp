@@ -1,5 +1,6 @@
 #include "cells.h"
 #include "cells_card.h"
+#include "net_card.h"
 #include "diagonals.h"
 #include "lanes.h"
 #include "polygon.h"
@@ -101,6 +102,7 @@ struct Cells::Parts
     std::vector<std::vector<double>> directions;
     std::vector<std::vector<double>> sums;
     std::unique_ptr<CellsCard> card;            // where the gas is dealt out, if not here
+    std::unique_ptr<NetCard> over_card;         // where what goes over the edges is found, if not here
 
     Parts(const State& state, int threads)
         : state(state), n(state.law.grid), d(state.d), inner(state.law.newton ? 0 : state.inner), even(SIDE / n), crew(threads), pushed(crew.size, {0, 0, 0}), sums(crew.size)
@@ -293,7 +295,7 @@ struct Cells::Parts
 
     bool nets = true;                           // they give each other what goes over their edges (across.inl); else what has flown is dealt out anew
     void go(double time) { if (nets) go_across(time); else if (d == 2) go_plane(time); else go_space(time); }
-    void divide_all() { if (d == 2) divide(true); else divide_space(true); stale = false; }
+    void divide_all() { if (bare) strung = false, stale = true; bare = false; if (d == 2) divide(true); else divide_space(true); stale = false; }
 
     /* change(rho, u, T .. as State has them, cell) of every cell, of what its velocities are about their slope. */
     template <typename F>
@@ -329,8 +331,8 @@ Cells::Cells(const Law& law, int inner, int threads, const std::string& device, 
     if (law.grid < 8) throw std::invalid_argument("there are too few cells");
     if (!(law.tau > 0) || !(law.heat > 0) || inner < 0 || !(law.power >= 0)) throw std::invalid_argument("tau and heat are above 0, and power not below");
     own = std::make_unique<Parts>(state, threads), own->nets = !dealt;
-    if (!dealt && device != "cpu") throw std::invalid_argument("cells that are not dealt out anew have no kernels");
-    if (device != "cpu") own->card = std::make_unique<CellsCard>(device, single, law.dimensions, law.dimensions == 2 ? 16 : 29, SIDE);
+    if (device != "cpu" && !dealt) own->over_card = std::make_unique<NetCard>(state, device, single, SIDE);
+    else if (device != "cpu") own->card = std::make_unique<CellsCard>(device, single, law.dimensions, law.dimensions == 2 ? 16 : 29, SIDE);
     set(nullptr, nullptr, nullptr);
 }
 
@@ -354,7 +356,7 @@ void Cells::parts(std::vector<double>& edges, std::vector<double>& rooms)
 {
     Parts& p = *own;
     edges.clear(), rooms.assign(p.room.begin(), p.room.end());
-    if (p.stale) p.divide_all(), rooms.assign(p.room.begin(), p.room.end());
+    if (p.stale || p.bare) p.divide_all(), rooms.assign(p.room.begin(), p.room.end());
     if (p.d != 2) return p.lines_space(edges);
     for (long k = 0; k < p.N; k++)
     {

@@ -1,6 +1,7 @@
 #include "device/device.h"
 #include "cells_card.h"
 #include "gas_card.h"
+#include "net_card.h"
 
 #include <string>
 
@@ -8,7 +9,7 @@
 namespace {
 const std::string& text()
 {
-    static const std::string all = std::string(KERNEL_WORDS) + flowfield::GAS_KERNELS + flowfield::CELLS_KERNELS;
+    static const std::string all = std::string(KERNEL_WORDS) + flowfield::GAS_KERNELS + flowfield::CELLS_KERNELS + flowfield::NET_KERNELS;
     return all;
 }
 }

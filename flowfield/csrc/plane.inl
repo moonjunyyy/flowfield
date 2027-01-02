@@ -220,6 +220,7 @@ bool divide_near()
 /* Who is beside whom, about `site` with `lift`, as if nothing solid were there; exact: the parts too, which are what of it is before what is solid. */
 void divide(bool exact)
 {
+    bare = bare && !exact;
     if (nets && exact && !stale && static_cast<long>(besides.size()) == N && divide_near()) return;
     constexpr int MANY = 400;
     const double box = std::min(7 * even, 0.499 * SIDE);
@@ -582,7 +583,7 @@ void come_and_go(std::vector<Moved>& gas, const std::vector<int>& left, double t
 
 void go_plane(double time)
 {
-    if (stale) divide(true), stale = false;
+    if (stale || bare) divide_all();
     std::vector<std::vector<Moved>> made(crew.size);
     std::vector<Vector> took(crew.size, {0, 0, 0});
     const double angle = turned++ % 2 ? 0.25 * M_PI : 0.0;
