@@ -795,6 +795,7 @@ PyObject* Grains_apart(PyObject*, PyObject* args)
 PyMethodDef Flow_functions[] =
 {
     {"cuda_ptx", (PyCFunction)Device_cuda_ptx, METH_O, "The kernels, by CUDA's compiler alone; whether in 32 bits."},
+    {"metal_text", (PyCFunction)Device_metal_text, METH_NOARGS, "The kernels as Metal is given them."},
     {"gather", Grains_trade<false>, METH_VARARGS, "(fields [count][places], grid, side, grains [many][d], out [count][many])"},
     {"spread", Grains_trade<true>,  METH_VARARGS, "(values [count][many], grid, side, grains [many][d], out [count][places]), added to out"},
     {"apart",  Grains_apart,        METH_VARARGS, "(beads [many][d], owner, radius, share, side, move [many][d]) -> how many pairs overlap"},

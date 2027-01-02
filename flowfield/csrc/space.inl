@@ -404,7 +404,7 @@ void pieces_of(const std::vector<Flown>& gas, std::vector<CellsCard::Piece>& all
         unfold(m, s), s.middle(mid);
         o.there = true, o.middle = {m.from[0] + mid[0], m.from[1] + mid[1], m.from[2] + mid[2]};
         o.from = static_cast<int>((x_of[m.at.pool] + m.at.x) / 3), o.count = m.at.corners, o.round = static_cast<int>(round_of[m.at.pool] + m.at.round), o.faces = m.at.faces;
-        for (int i = 0; i < s.corners; i++) o.far = std::max(o.far, std::hypot(s.x[i][0] - mid[0], s.x[i][1] - mid[1], s.x[i][2] - mid[2]));
+        for (int i = 0; i < s.corners; i++) o.far = std::max(o.far, length_of(s.x[i][0] - mid[0], s.x[i][1] - mid[1], s.x[i][2] - mid[2]));
         double* const t = o.tells;
         t[0] = m.amount, t[1] = m.g0, t[17] = m.within, t[21] = o.far;      // the card itself finds what its density makes of it
         for (int a = 0; a < 3; a++)
@@ -489,7 +489,7 @@ static const std::array<Matrix, 5>& axes()
     static const std::array<Matrix, 5> all = []
     {
         std::array<Matrix, 5> made{};
-        const double golden = 0.5 * (1 + std::sqrt(5.0)), size = std::hypot(1.0, golden), n_[3] = {0, 1 / size, golden / size};
+        const double golden = 0.5 * (1 + std::sqrt(5.0)), size = length_of(1.0, golden), n_[3] = {0, 1 / size, golden / size};
         for (int k = 0; k < 5; k++)
         {
             const double c = std::cos(2 * M_PI * k / 5), s = std::sin(2 * M_PI * k / 5);
@@ -672,7 +672,7 @@ void go_space(double time)
                 }
             double farthest = 0;
             for (const Solid& s : all_) farthest = std::max(farthest, s.farthest());
-            const bool walled = !bodies.empty() && deepest(site[i]) > -std::min((std::sqrt(farthest) + time * (std::sqrt(3 * (t[0] + t[4] + t[8])) + std::hypot(c.u[0], c.u[1], c.u[2]))) / even * 1.3 + 1.8, DEEP - 0.5);
+            const bool walled = !bodies.empty() && deepest(site[i]) > -std::min((std::sqrt(farthest) + time * (std::sqrt(3 * (t[0] + t[4] + t[8])) + length_of(c.u[0], c.u[1], c.u[2]))) / even * 1.3 + 1.8, DEEP - 0.5);
             for (int node = 0; node < 6; node++)
             {
                 double v[3] = {0, 0, 0};

@@ -184,7 +184,7 @@ void share_out(const std::vector<G>& gas, std::vector<double>& got)
         each(N, [&](long k)
         {
             one[k] = 0;
-            for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) edge[s] *= 0.5 / std::max(std::hypot(beside[s].x, beside[s].y, beside[s].z), 1e-6 * even), one[k] += edge[s];
+            for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) edge[s] *= 0.5 / std::max(length_of(beside[s].x, beside[s].y, beside[s].z), 1e-6 * even), one[k] += edge[s];
             off[k] = 1 - got[k * GOT], way[k] = 0;
             hold[k] = got[k * GOT] < 0.1 ? 2 / (even * even) : 0;       // it has hardly an edge to be moved by: so far, and no farther
             one[k] += hold[k];
@@ -233,7 +233,7 @@ void slope_of(long k, F&& value, double* to) const
         if (!(o.long_ > 0)) continue;
         double r[3] = {0, 0, 0};
         for (int a = 0; a < d; a++) r[a] = apart(a, cells[o.which].x[a] - cells[k].x[a]);
-        const double w = o.long_ / std::max(std::hypot(r[0], r[1], r[2]), 1e-9), v = value(o.which) - mine;
+        const double w = o.long_ / std::max(length_of(r[0], r[1], r[2]), 1e-9), v = value(o.which) - mine;
         for (int a = 0; a < d; a++) { p[a] += w * r[a] * v; for (int b = 0; b < d; b++) m[a * 3 + b] += w * r[a] * r[b]; }
     }
     std::fill(to, to + d, 0.0);
@@ -360,6 +360,7 @@ void lean(const std::vector<std::array<double, 3>>& warmer)
     const double size = even * even / 12;
     leans.resize(N, Vector{0, 0, 0});
     metric = PLAIN;
+    leaned = leaning;
     if (!leaning) { each(N, [&](long k) { leans[k] = {0, 0, 0}; }); return; }
     std::vector<Matrix> K(N);
     std::vector<double> heat(N);

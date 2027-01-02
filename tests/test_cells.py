@@ -1,6 +1,7 @@
 """The gas of csrc/cells.h, of Gaussian cells of the same amount and no grid: what it must keep, what is known exactly, and the grid beside it."""
 import dataclasses
 import math
+import time
 
 import numpy as np
 import pytest
@@ -89,6 +90,19 @@ def test_cells_lie_flat_where_the_velocity_changes():
         _in = np.abs(np.cos(_x[1])) > 0.8       # where it changes the most
         _flat.append((_s[0, 0] / _s[1, 1])[_in].mean())
     assert _flat[0] > 1.12 * _flat[1]
+
+
+def test_leaning_is_not_begun_anew():
+    """Where a part has no room since they lean too far they lean so much less, and come to rest: a steady flow takes about as long as with round ones."""
+    _steps = []
+    for _lean in (False, True):
+        _d = FlowDeck(f'size(x=60, y=60)\nfluid(air)\nmesh(0.9375)\ncircle("post", at=(20, 30), diameter=6)\nwind(100)\nmodel("field", lean={_lean})\n')
+        _f, _ns = Fluid(_d.flow, scene=_d.scene, threads=4), 1e-9 / _d.units.time
+        _f.advance(60 * _ns)
+        _began = time.process_time()
+        _f.advance(100 * _ns)
+        _steps.append(time.process_time() - _began)
+    assert _steps[1] < 2.2 * _steps[0]
 
 
 def test_leaning_loses_no_pressure_before_a_wall():

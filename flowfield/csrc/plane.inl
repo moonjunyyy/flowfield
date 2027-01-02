@@ -57,7 +57,7 @@ void carve(const Polygon& p, const Vector& from, F&& free, G&& solid) const
     int count = 1;
     list[0] = p;
     double far = 0;
-    for (int i = 0; i < p.count; i++) far = std::max(far, std::hypot(p.x[i], p.y[i]));
+    for (int i = 0; i < p.count; i++) far = std::max(far, length_of(p.x[i], p.y[i]));
     for (std::size_t body = 0; body < bodies.size() && count; body++)
     {
         const Body& b = bodies[body];
@@ -161,7 +161,7 @@ bool finish_part(long k, Polygon& p, const Cut_* cuts)
         {
             if (q.of[i] < 0) continue;
             const int j = i + 1 < q.count ? i + 1 : 0;
-            mine[q.of[i]].long_ += std::hypot(q.x[j] - q.x[i], q.y[j] - q.y[i]);
+            mine[q.of[i]].long_ += length_of(q.x[j] - q.x[i], q.y[j] - q.y[i]);
         }
         if (!part[k].count) part[k] = q;
         else more[k].push_back(q);
@@ -205,7 +205,7 @@ bool divide_near()
             for (int s = 0; s < ring_few[k]; s++) for (int t = 0; t < ring_few[near_[s]]; t++) by(ring[static_cast<long>(near_[s]) * MOST_BESIDE + t]);
             if (!p.count) { lost[thread] = 1; break; }
             whole[thread] += p.area();
-            for (int i = 0; i < p.count; i++) farthest[thread] = std::max(farthest[thread], std::hypot(p.x[i], p.y[i]));
+            for (int i = 0; i < p.count; i++) farthest[thread] = std::max(farthest[thread], length_of(p.x[i], p.y[i]));
             if (!finish_part(k, p, cuts)) lost[thread] = 1;
         }
     });
@@ -221,7 +221,8 @@ bool divide_near()
 void divide(bool exact)
 {
     bare = bare && !exact;
-    if (nets && exact && !stale && static_cast<long>(besides.size()) == N && divide_near()) return;
+    if (nets && exact && !stale && static_cast<long>(besides.size()) == N)
+        for (int more_ = 0; more_ < 3; more_++) if (divide_near()) return;      // where one was not seen the parts round it are beside others now, and beside one of those it is
     constexpr int MANY = 400;
     const double box = std::min(7 * even, 0.499 * SIDE);
     besides.resize(N), beside.resize(N * MOST_BESIDE);
@@ -272,7 +273,7 @@ void divide(bool exact)
             if (ring && ring * bin_wide > std::sqrt(far) + reach) break;
         }
         if (p.count) whole[thread] += p.area();
-        for (int i = 0; i < p.count; i++) farthest[thread] = std::max(farthest[thread], std::hypot(p.x[i], p.y[i]));
+        for (int i = 0; i < p.count; i++) farthest[thread] = std::max(farthest[thread], length_of(p.x[i], p.y[i]));
         int few = 0, slot[MANY];
         std::fill(slot, slot + known, -1);
         Beside* mine = beside.data() + k * MOST_BESIDE;
@@ -298,7 +299,7 @@ void divide(bool exact)
             {
                 if (q.of[i] < 0) continue;
                 const int j = i + 1 < q.count ? i + 1 : 0;
-                mine[q.of[i]].long_ += std::hypot(q.x[j] - q.x[i], q.y[j] - q.y[i]);
+                mine[q.of[i]].long_ += length_of(q.x[j] - q.x[i], q.y[j] - q.y[i]);
             }
             if (!part[k].count) part[k] = q;
             else more[k].push_back(q);
@@ -409,7 +410,7 @@ void deal(const std::vector<Moved>& gas, std::vector<double>& got, std::vector<d
                     if (p.of[i] < 0) continue;
                     const int j = i + 1 < p.count ? i + 1 : 0;
                     const double hx = 0.5 * (p.x[i] + p.x[j]) - shift[e][0], hy = 0.5 * (p.y[i] + p.y[j]) - shift[e][1];
-                    w[p.of[i]] += by * (m.g0 + m.g[0] * hx + m.g[1] * hy) * std::hypot(p.x[j] - p.x[i], p.y[j] - p.y[i]);
+                    w[p.of[i]] += by * (m.g0 + m.g[0] * hx + m.g[1] * hy) * length_of(p.x[j] - p.x[i], p.y[j] - p.y[i]);
                 }
             }
         }
@@ -434,7 +435,7 @@ void pieces_of(const std::vector<Moved>& gas, std::vector<CellsCard::Piece>& all
         for (int i = 0; i < m.at.count; i++)
         {
             const double a = m.at.x[i] - x, b = m.at.y[i] - y;
-            corners[2 * static_cast<std::size_t>(from[q] + i)] = a, corners[2 * static_cast<std::size_t>(from[q] + i) + 1] = b, o.far = std::max(o.far, std::hypot(a, b));
+            corners[2 * static_cast<std::size_t>(from[q] + i)] = a, corners[2 * static_cast<std::size_t>(from[q] + i) + 1] = b, o.far = std::max(o.far, length_of(a, b));
         }
         const double tells[CellsCard::FLAT] = {m.amount / whole[0], m.g0 + m.g[0] * x + m.g[1] * y, m.g[0], m.g[1], m.v[0] + x * m.B[0] + y * m.B[2], m.v[1] + x * m.B[1] + y * m.B[3],
                                                m.B[0], m.B[1], m.B[2], m.B[3], m.extra, m.within + x * m.slope[0] + y * m.slope[1], m.slope[0], m.slope[1], o.far};

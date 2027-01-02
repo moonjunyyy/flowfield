@@ -64,6 +64,9 @@ Matrix root(int d, const Matrix& m)             // L of L L^T
     return l;
 }
 
+/* As std::hypot, which takes ten times as long to be right for numbers that are none here. */
+inline double length_of(double x, double y, double z = 0) { return std::sqrt(x * x + y * y + z * z); }
+
 } // namespace
 
 struct Cells::Parts
@@ -661,7 +664,7 @@ void Cells::cut(double time)
             if (!(over > 0)) continue;
             const double n[3] = {b.x, b.y, b.z};
             for (int a = 0; a < d; a++) way += p.apart(a, p.cells[b.which].x[a] - p.cells[i].x[a]) * n[a];
-            near[i].emplace_back(b.which, 0.5 * (warm(i) + warm(b.which)) * over / std::max(0.25 * p.even, std::abs(way) / std::hypot(n[0], n[1], n[2])));
+            near[i].emplace_back(b.which, 0.5 * (warm(i) + warm(b.which)) * over / std::max(0.25 * p.even, std::abs(way) / length_of(n[0], n[1], n[2])));
         }
     });
     const double amount = p.amount;

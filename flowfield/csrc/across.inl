@@ -92,7 +92,7 @@ void edge_all()
             {
                 const double* const t = over_card->tells.data() + (k * MOST_BESIDE + s) * NetCard::TELLS + 4;
                 Edge& e = across[k * MOST_BESIDE + s] = Edge{t[0], {t[1], t[2], t[3]}, -1, {t[4], t[5], t[6], t[7], t[8], t[9]}};
-                const double size = std::hypot(beside[k * MOST_BESIDE + s].x, beside[k * MOST_BESIDE + s].y, beside[k * MOST_BESIDE + s].z);
+                const double size = length_of(beside[k * MOST_BESIDE + s].x, beside[k * MOST_BESIDE + s].y, beside[k * MOST_BESIDE + s].z);
                 left_[k][0] += e.long_ * beside[k * MOST_BESIDE + s].x / size, left_[k][1] += e.long_ * beside[k * MOST_BESIDE + s].y / size, left_[k][2] += e.long_ * beside[k * MOST_BESIDE + s].z / size;
             }
             return;
@@ -105,7 +105,7 @@ void edge_all()
             for (int i = 0; i < q.count; i++)
             {
                 const int j = i + 1 < q.count ? i + 1 : 0;
-                const double ex = q.x[j] - q.x[i], ey = q.y[j] - q.y[i], long_ = std::hypot(ex, ey), mx = 0.5 * (q.x[i] + q.x[j]), my = 0.5 * (q.y[i] + q.y[j]);
+                const double ex = q.x[j] - q.x[i], ey = q.y[j] - q.y[i], long_ = length_of(ex, ey), mx = 0.5 * (q.x[i] + q.x[j]), my = 0.5 * (q.y[i] + q.y[j]);
                 if (!(long_ > 1e-12 * even)) continue;
                 if (q.of[i] >= 0) { Edge& e = across[k * MOST_BESIDE + q.of[i]]; e.long_ += long_, e.at[0] += long_ * mx, e.at[1] += long_ * my; open_[0] += ey, open_[1] -= ex; continue; }
                 const Vector n_ = {ey / long_, -ex / long_, 0};
@@ -124,7 +124,7 @@ void edge_all()
         for (const Polygon& q : more[k]) round(q);
         for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) if (Edge& e = across[s]; e.long_ > 0) for (int a = 0; a < 2; a++) e.at[a] /= e.long_;
         // round it all is closed, to the last digit
-        const double left = std::hypot(open_[0], open_[1]);
+        const double left = length_of(open_[0], open_[1]);
         left_[k] = {open_[0], open_[1], 0};
     });
     twins();
@@ -135,10 +135,10 @@ void edge_all()
         {
             const Edge& e = across[s];
             if (!(e.long_ > 0)) continue;
-            const double size = std::hypot(beside[s].x, beside[s].y, beside[s].z), by = (e.twin < 0 ? 0 : across[std::min<long>(s, e.twin)].long_) - e.long_;
+            const double size = length_of(beside[s].x, beside[s].y, beside[s].z), by = (e.twin < 0 ? 0 : across[std::min<long>(s, e.twin)].long_) - e.long_;
             open_[0] += by * beside[s].x / size, open_[1] += by * beside[s].y / size, open_[2] += by * beside[s].z / size;
         }
-        const double left = std::hypot(open_[0], open_[1], open_[2]);
+        const double left = length_of(open_[0], open_[1], open_[2]);
         if (left < (over_card && over_card->single ? 1e-5 : 1e-14) * (d == 2 ? even : even * even)) return;
         int body = -1;
         double most = -1e9;
@@ -256,7 +256,7 @@ void net_up()
             const int j = beside[s].which;
             if (across[s].twin < 0 || j < k) continue;
             Line& o = lines[e];
-            const double size = std::hypot(beside[s].x, beside[s].y, beside[s].z);
+            const double size = length_of(beside[s].x, beside[s].y, beside[s].z);
             o.k = static_cast<int>(k), o.j = j, o.long_ = across[s].long_, o.n[0] = beside[s].x / size, o.n[1] = beside[s].y / size, o.n[2] = beside[s].z / size;
             for (int a = 0; a < 3; a++) o.to[0][a] = a < d ? across[s].at[a] - middle_[k][a] : 0, o.to[1][a] = a < d ? apart(a, site[k][a] + across[s].at[a] - site[j][a]) - middle_[j][a] : 0;
             if (d == 2) { const double half = o.long_ / std::sqrt(12.0); o.wide[0][0] = -half * o.n[1], o.wide[0][1] = half * o.n[0], o.wide[0][2] = 0; }
@@ -872,7 +872,7 @@ bool try_across(double time)
     each(N, [&](long k) { warmer[k] = {0, 0, 0}; for (int a = 0; a < d; a++) for (int e = 0; e < d; e++) warmer[k][e] += slopes_[(k * d + e) * V + 1 + d + a] / d; });
     // where the parts go: with the fluid, and a little to their middles
     Lay was{site, leans, lift, metric}, next;
-    const bool leans_ = !plain_ && turned++ % 2 == 0;       // how they lie follows slowly: every other step
+    const bool leans_ = !plain_ && (leaning || leaned) && turned++ % 2 == 0;      // how they lie follows slowly: every other step
     if (leans_) lean(warmer);
     each(N, [&](long k) { for (int a = 0; a < d; a++) site[k][a] += (stands() ? 0 : time * cells[k].u[a]) + (plain_ ? 0 : FOLLOW) * middle_[k][a]; });
     if (leans_) lift_with();
@@ -896,6 +896,7 @@ bool try_across(double time)
     give(time, way), give_walls(time, first_);
     if (static_cast<long>(aimed.size()) != N) aimed.assign(N, 0.0);
     each(N, [&](long k) { off_[k] = first_[k * V] - load[k] - aimed[k]; for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) if (const int e = line_of[s]) off_[k] += (e > 0 ? 1 : -1) * gives(std::abs(e) - 1); });
+    if (static_cast<long>(rose.size()) == N && rose_in > 0) each(N, [&](long k) { z[k] = rose[k] * time / rose_in; });
     level_lines(off_, z, 1e-6, [&](long e) { return gives_less(e) / (2 * steep[e]); });
     std::vector<double> farther(over_card ? lines.size() : 0);
     each(static_cast<long>(lines.size()), [&](long e)
@@ -907,6 +908,7 @@ bool try_across(double time)
     });
     gather_edges(first_, over_card ? &farther : nullptr);
     each(N, [&](long k) { next.lift[k] += z[k]; });
+    rose = z, rose_in = time;
     std::vector<double> swept(N), had = room;
     sweep(time, way, swept);
     turn(time);
@@ -921,6 +923,7 @@ bool try_across(double time)
     each(N * V, [&](long q) { second_[q] = kept[q] - first_[q]; });
     // what an edge has swept is what one part is larger and the other smaller for: with that to the last digit what is even stays so
     each(N, [&](long k) { had[k] += swept[k], off_[k] = 2 * (room[k] - had[k]) + swept[k]; if (!(had[k] > 0.2 * room[k])) had[k] = room[k]; });
+    std::fill(z.begin(), z.end(), 0.0);
     ways(was, -1);
     sweep(time, way, swept);
     each(N, [&](long k) { off_[k] -= swept[k]; });
@@ -932,15 +935,19 @@ bool try_across(double time)
     return settle_across();
 }
 std::vector<double> weigh;
+bool leaned = false;                            // whether any does
+double at_most = 1;                             // so far they have lain without one that had no room
+std::vector<double> rose;                       // how far the lifts went in the step before, in rose_in: about so they go on
+double rose_in = 0;
 std::vector<double> aimed;                      // so much a cell got too much in the steps before, for how its edges went otherwise than straight: this time it is given less for that
 
 /* The lifts for the room that every part is to have: about that, by Newton, no farther than every one keeps some. */
 void make_room(const std::vector<double>& wanted)
 {
-    std::vector<double> off(N), old, way_(N);
+    std::vector<double> off(N), old, way_(N, 0.0);
     double before = 1e300, step = 1, least_before = 1;
-    bool eased = false;
-    trust = std::min(1.0, trust + 0.01);
+    int eased = 0, begun = 0;
+    at_most = std::min(1.0, at_most + 4e-5), trust = std::min(at_most, trust + 0.01);
     for (int turn_ = 0;; turn_++)
     {
         if (over_card) divide_on_net();
@@ -950,13 +957,21 @@ void make_room(const std::vector<double>& wanted)
         for (long k = 0; k < N; k++) { const double e = (room[k] - wanted[k]) / wanted[k]; most = std::max(most, std::abs(e)), square += e * e, least = std::min(least, 1 + e); }
         if (fits && (most < CLOSE || turn_ > 40)) break;
         if (!fits) square = 1e300, least = 0;
-        if (leaning && !eased && (turn_ > 5 || !fits || step < 0.3 || (old.empty() && least < 0.3)))      // they lean too far for there to be room for every one
+        if (leaned && eased < 8 && (turn_ - begun > 5 || !fits || step < 0.3 || (turn_ == 0 && least < 0.3)))       // they lean too far for there to be room for every one
         {
-            eased = true, trust *= 0.3, metric = PLAIN;
-            each(N, [&](long k) { leans[k] = {0, 0, 0}; if (static_cast<long>(longs.size()) == N) longs[k] = Matrix{}; });
+            // so much less that there is, and no farther than that for a while: to let them all up would be to begin anew, and the parts would never come to rest
+            const double stays = eased < 7 ? 0.7 : 0.0;
+            eased++, begun = turn_;
+            at_most = std::max(0.05, 0.9 * std::min(at_most, trust)), trust *= stays;
             if (!old.empty()) lift = old;
-            lift_with();
-            old.clear(), step = 1, before = 1e300, least_before = 1;
+            for (int a = 0; a < 9; a++) metric[a] = PLAIN[a] + stays * (metric[a] - PLAIN[a]);
+            each(N, [&](long k)
+            {
+                lift[k] -= (1 - stays) * ups[k][0], ups[k][0] *= stays;
+                for (double& one : leans[k]) one *= stays;
+                if (static_cast<long>(longs.size()) == N) for (double& one : longs[k]) one *= stays;
+            });
+            leaned = stays > 0, old.clear(), step = 1, before = 1e300, least_before = 1;
             continue;
         }
         if (!fits && (old.empty() || step < 2e-3))      // the lifts of before say nothing of where they are now: from none, by which each has some room
@@ -978,9 +993,10 @@ void make_room(const std::vector<double>& wanted)
         each(N, [&](long k)
         {
             off[k] = wanted[k] - room[k];
-            for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) weigh[s] = beside[s].long_ / (2 * std::max(std::hypot(beside[s].x, beside[s].y, beside[s].z), 1e-6 * even));
+            for (long s = k * MOST_BESIDE; s < k * MOST_BESIDE + besides[k]; s++) weigh[s] = beside[s].long_ / (2 * std::max(length_of(beside[s].x, beside[s].y, beside[s].z), 1e-6 * even));
             held_[k] = room[k] < 0.1 * wanted[k] ? 2 * std::pow(even, d - 2) : 0.0;
         });
+        std::fill(way_.begin(), way_.end(), 0.0);
         level(off, way_);
         held_.clear();
         each(N, [&](long k) { lift[k] += way_[k]; });
@@ -1043,10 +1059,16 @@ void solve(const std::vector<double>& wanted, std::vector<double>& z, double clo
     {
         one[k] = held_.empty() ? 0 : held_[k];
         for (int s = net.from[k]; s < net.from[k + 1]; s++) one[k] += net.w[s];
-        off[k] = wanted[k] - over, z[k] = 0, one[k] = one[k] > 1e-12 ? 1 / one[k] : 0, to[k] = at_[k] = one[k] * off[k];
+        off[k] = wanted[k] - over, one[k] = one[k] > 1e-12 ? 1 / one[k] : 0;
+    });
+    const double enough = std::max(close * summed([&](long k) { return one[k] * off[k] * off[k]; }), 1e-26 * N);
+    each(N, [&](long k)                         // from where z is
+    {
+        double sum = held_.empty() ? 0 : held_[k] * z[k];
+        for (int s = net.from[k]; s < net.from[k + 1]; s++) sum += net.w[s] * (z[k] - z[net.who[s]]);
+        off[k] -= sum, to[k] = at_[k] = one[k] * off[k];
     });
     double rz = product(off, at_);
-    const double enough = std::max(close * rz, 1e-26 * N);
     for (int turn_ = 0; turn_ < 300 && rz > enough; turn_++)
     {
         const double curve = summed([&](long k) { double sum = held_.empty() ? 0 : held_[k] * to[k]; for (int s = net.from[k]; s < net.from[k + 1]; s++) sum += net.w[s] * (to[k] - to[net.who[s]]); Hto[k] = sum; return sum * to[k]; });

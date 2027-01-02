@@ -1,4 +1,5 @@
-"""The kernels against the processor's own way: in 64 bits the same, in 32 bits as near as those are. An OpenCL of the processor is enough for it."""
+"""The kernels against the processor's own way: in 64 bits the same, in 32 bits as near as those are. An OpenCL of the processor is enough for it, or what stands for a Mac's Metal
+(LIBM00NNY_METAL, m00nny_utils/tests/fake_metal.cpp)."""
 import numpy as np
 import pytest
 from flowfield import fluid
@@ -7,12 +8,14 @@ from flowfield.native import native
 from flowfield.scene import Scene
 from m00nny_utils.util import devices
 
-CARDS = [_k for _k, (_name, _, _, _doubles) in devices.found().items() if _name]
+CARDS = [_k for _k in ("cuda", "mps", "opencl") if devices.found()[_k][0]]
 needs_card = pytest.mark.skipif(not CARDS, reason="no card here")
 
 
 def both(settings, scene="", time=0.3, single=False):
     """The fluid on the processor, and on a card."""
+    if not single and not devices.found()[CARDS[0]][3]:
+        pytest.skip("it has no 64-bit numbers")
     _all = []
     for _where in (("cpu", None), (CARDS[0], "single" if single else "double")):
         devices.want(*_where)
@@ -106,6 +109,8 @@ def test_in_32_bits_nothing_leaks():
 
 @needs_card
 def test_it_goes_on_where_it_is_told():
+    if not devices.found()[CARDS[0]][3]:
+        pytest.skip("it has no 64-bit numbers")
     _f = Fluid(Settings(grid=32, by="grid", start="random", heat=2.0), threads=2)
     _f.advance(0.1)
     _u = _f.fields()[0].copy()
